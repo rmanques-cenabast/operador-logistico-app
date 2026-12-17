@@ -4,6 +4,7 @@ import { AdjustmentHeader, AdjustmentDetail } from '../../hooks/useInventoryData
 import { MovementDetailModal } from './MovementDetailModal';
 import { TableSkeleton } from '../common/TableSkeleton';
 import { getWarehouseInfo, getWarehouseLinea } from '../../constants/warehouses';
+import { formatDbDate, formatDbTime } from '../../utils/dateFormat';
 
 export const getMovimientoTypeBadge = (mov: string, origen?: string, destino?: string) => {
   if (mov === '311' || (origen && destino && origen !== destino)) {
@@ -128,14 +129,8 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
 
                     const movBadge = getMovimientoTypeBadge(det.Tipo_Movimiento, det.Almacen_Origen, det.Almacen_Destino);
 
-                    const fechaRaw = header.Fecha_Creacion ? String(header.Fecha_Creacion).replace('Z', '') : '';
-                    const d = fechaRaw ? new Date(fechaRaw) : null;
-                    const fechaFmt = d && !isNaN(d.getTime()) 
-                      ? `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`
-                      : '-';
-                    const horaFmt = d && !isNaN(d.getTime())
-                      ? d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false })
-                      : '';
+                    const fechaFmt = formatDbDate(header.Fecha_Creacion);
+                    const horaFmt = formatDbTime(header.Fecha_Creacion);
 
                     const esEgreso = ['711', '717', '551', '553', '555', '331', '333'].includes(det.Tipo_Movimiento);
                     const cantidadReal = esEgreso ? -Math.abs(det.Cantidad) : det.Cantidad;

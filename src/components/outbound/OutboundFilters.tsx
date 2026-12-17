@@ -35,15 +35,23 @@ export const OutboundFilters: React.FC<OutboundFiltersProps> = ({
   onSyncSap,
   syncing = false
 }) => {
+  const getDefaultDates = () => {
+    const hoy = new Date();
+    const desde = new Date(hoy.getFullYear(), hoy.getMonth() - 4, hoy.getDate());
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { desde: fmt(desde), hasta: fmt(hoy) };
+  };
+  const defaultDates = getDefaultDates();
+
   const handleClear = () => {
     setSearchTerm('');
     setStatusFilter('TODOS');
     if (setTipoDestinatarioFilter) setTipoDestinatarioFilter('TODOS');
-    setFechaDesde('2026-04-01');
-    setFechaHasta('2026-07-31');
+    setFechaDesde(defaultDates.desde);
+    setFechaHasta(defaultDates.hasta);
   };
 
-  const hasActiveFilters = searchTerm !== '' || statusFilter !== 'TODOS' || tipoDestinatarioFilter !== 'TODOS' || fechaDesde !== '2026-04-01' || fechaHasta !== '2026-07-31';
+  const hasActiveFilters = searchTerm !== '' || statusFilter !== 'TODOS' || tipoDestinatarioFilter !== 'TODOS' || fechaDesde !== defaultDates.desde || fechaHasta !== defaultDates.hasta;
 
   return (
     <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between mb-6">
@@ -104,6 +112,7 @@ export const OutboundFilters: React.FC<OutboundFiltersProps> = ({
             <option value="PENDIENTE_PICKING">PENDIENTES DE PICKING</option>
             <option value="EN_PICKING">EN PICKING</option>
             <option value="PICKING_CONFIRMADO">PICKING CONFIRMADO (LISTO DTE)</option>
+            <option value="DTE_EMITIDO">DTE EMITIDO</option>
             <option value="DESPACHADO">DESPACHADOS</option>
           </select>
         </div>

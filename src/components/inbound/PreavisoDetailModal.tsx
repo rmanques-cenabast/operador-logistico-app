@@ -11,6 +11,9 @@ export interface PreAvisoLine {
   expDate: string;
   receptionDate: string;
   rawReceptionDate?: string;
+  createdDate?: string;
+  createdTime?: string;
+  rawCreatedAt?: string;
   qty: number;
   qtyExpected: number;
   qtyReceived: number;
@@ -59,7 +62,14 @@ export const PreavisoDetailModal: React.FC<PreavisoDetailModalProps> = ({
         style={{ width: '1050px', maxWidth: '95vw', background: 'white', borderRadius: '8px', overflow: 'hidden' }}
       >
         <div className="panel-header" style={{ padding: '18px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 'bold', fontSize: '1rem', color: 'var(--text-main)' }}>
-          <span>Detalle PRE AVISO - {selectedPreAvisoId?.replace('PRE-', '')}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <span>Detalle PRE AVISO - {selectedPreAvisoId?.replace('PRE-', '')}</span>
+            {activePA?.createdDate && activePA.createdDate !== 'N/A' && (
+              <span style={{ fontSize: '0.75rem', fontWeight: 500, color: '#64748b', background: '#f1f5f9', border: '1px solid #e2e8f0', padding: '2px 8px', borderRadius: '6px', fontFamily: 'monospace' }}>
+                Creado: {activePA.createdDate}{activePA.createdTime ? ` · ${activePA.createdTime}` : ''}
+              </span>
+            )}
+          </div>
           <X size={18} style={{ cursor: 'pointer', color: 'var(--text-muted)' }} onClick={onClose} />
         </div>
 

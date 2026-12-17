@@ -196,6 +196,14 @@ export const ArrivalsService = {
     return await res.json();
   },
 
+  reprocesarSAP: async (idRecepcion: number) => {
+    const res = await fetch(`${VISOR_API_URL}/inbound/received/${idRecepcion}/reprocesar`, {
+      method: 'POST',
+      headers: getApiHeaders()
+    });
+    return await res.json();
+  },
+
   getPoReleaseStatus: async (poNumber: string) => {
     const res = await fetch(`${VISOR_API_URL}/inbound/po/${poNumber}/release-status`, {
       headers: getApiHeaders()

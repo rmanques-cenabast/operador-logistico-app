@@ -8,6 +8,7 @@ const Sidebar: React.FC = () => {
   const [isEntradaOpen, setIsEntradaOpen] = useState(false);
   const [isMaestrosOpen, setIsMaestrosOpen] = useState(false);
   const [isInventarioOpen, setIsInventarioOpen] = useState(true);
+  const [isReportesOpen, setIsReportesOpen] = useState(false);
   const { isDrawerOpen, openDrawer, closeDrawer, toggleSidebar } = useSidebar();
   const { effectiveVisor } = useAuth();
   const location = useLocation();
@@ -15,6 +16,7 @@ const Sidebar: React.FC = () => {
   const isEntradaActive = location.pathname.startsWith('/entrada');
   const isInventarioActive = location.pathname.startsWith('/inventario');
   const isMaestrosActive = location.pathname.startsWith('/maestros');
+  const isReportesActive = location.pathname.startsWith('/reportes');
 
   return (
     <>
@@ -117,14 +119,18 @@ const Sidebar: React.FC = () => {
           </button>
 
           {/* Reportes */}
-          <NavLink
-            to="/reportes"
-            className={({ isActive }) => `rail-item ${isActive ? 'active' : ''}`}
+          <button
+            type="button"
+            className={`rail-item ${isReportesActive ? 'active' : ''}`}
+            onClick={() => {
+              setIsReportesOpen(true);
+              openDrawer();
+            }}
             aria-label="Reportes"
           >
             <BarChart2 size={18} />
             <span className="rail-tooltip">Reportes</span>
-          </NavLink>
+          </button>
         </nav>
       </aside>
 
@@ -324,20 +330,55 @@ const Sidebar: React.FC = () => {
 
           {/* REPORTES */}
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <NavLink 
-              to="/reportes" 
-              onClick={closeDrawer}
-              className={({ isActive }) => "nav-item " + (isActive ? 'active' : '')}
-              style={{ 
-                justifyContent: 'flex-start', 
-                padding: '10px 12px' 
+            <div
+              className={`nav-item ${isReportesActive ? 'active' : ''}`}
+              onClick={() => setIsReportesOpen(!isReportesOpen)}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                padding: '10px 12px',
+                cursor: 'pointer'
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <BarChart2 size={18} />
                 <span>Reportes</span>
               </div>
-            </NavLink>
+              {isReportesOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </div>
+            {isReportesOpen && (
+              <div className="submenu">
+                <NavLink
+                  to="/reportes"
+                  end
+                  onClick={closeDrawer}
+                  className={({ isActive }) => `submenu-item ${isActive ? 'active' : ''}`}
+                >
+                  <span>Resumen Ejecutivo</span>
+                </NavLink>
+                <NavLink
+                  to="/reportes/conciliacion"
+                  onClick={closeDrawer}
+                  className={({ isActive }) => `submenu-item ${isActive ? 'active' : ''}`}
+                >
+                  <span>Conciliación y Desfases</span>
+                </NavLink>
+                <NavLink
+                  to="/reportes/operacion"
+                  onClick={closeDrawer}
+                  className={({ isActive }) => `submenu-item ${isActive ? 'active' : ''}`}
+                >
+                  <span>Operación Global</span>
+                </NavLink>
+                <NavLink
+                  to="/reportes/cierres"
+                  onClick={closeDrawer}
+                  className={({ isActive }) => `submenu-item ${isActive ? 'active' : ''}`}
+                >
+                  <span>Cierres e Histórico</span>
+                </NavLink>
+              </div>
+            )}
           </div>
         </nav>
       </aside>

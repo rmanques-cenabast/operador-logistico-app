@@ -1,3 +1,5 @@
+import { parseDbDateLocal } from './dateFormat';
+
 export const extractUniqueOptions = (adjustments: any[], activeLoB: string) => {
   const origins = new Set<string>();
   const destinations = new Set<string>();
@@ -63,8 +65,8 @@ export const calculateDashboardMetrics = (adjustments: any[], filters: any) => {
 
     if (!matchesLob) return;
 
-    const fechaObj = new Date(h.Fecha_Creacion);
-    if (isNaN(fechaObj.getTime())) return;
+    const fechaObj = parseDbDateLocal(h.Fecha_Creacion);
+    if (!fechaObj) return;
     if (fechaObj < cutoffStart || fechaObj > cutoffEnd) return;
     
     const y = fechaObj.getFullYear();

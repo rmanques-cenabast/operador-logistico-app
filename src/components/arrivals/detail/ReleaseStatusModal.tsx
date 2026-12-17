@@ -6,7 +6,7 @@ export interface ReleaseStatusModalData {
   type: 'success' | 'error';
   title: string;
   message: string;
-  actionType?: 'release' | 'attachment';
+  actionType?: 'release' | 'attachment' | 'reprocess';
 }
 
 interface ReleaseStatusModalProps {
@@ -79,6 +79,16 @@ export const ReleaseStatusModal: React.FC<ReleaseStatusModalProps> = ({
                 </div>
                 <p className="text-xs text-emerald-700">
                   El <strong>Worker Inbound</strong> procesará este ingreso en su próximo ciclo para registrar el movimiento de material en SAP de manera automática.
+                </p>
+              </div>
+            ) : modalData.actionType === 'reprocess' ? (
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 text-emerald-900 text-center space-y-1">
+                <div className="flex items-center justify-center gap-1.5 font-semibold text-xs text-emerald-800">
+                  <Clock size={14} className="text-emerald-600" />
+                  <span>Procesamiento en curso:</span>
+                </div>
+                <p className="text-xs text-emerald-700">
+                  La recepción quedó en cola como <strong>PENDIENTE</strong> y se ejecutó el <strong>Worker Inbound</strong> inmediatamente hacia SAP. En unos segundos la tabla reflejará el resultado.
                 </p>
               </div>
             ) : (

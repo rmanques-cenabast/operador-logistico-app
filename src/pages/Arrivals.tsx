@@ -21,6 +21,7 @@ const Arrivals: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [documentsMap, setDocumentsMap] = useState<Record<string, any[]>>({});
   const [dbProviders, setDbProviders] = useState<string[]>([]);
+  const [reprocessingId, setReprocessingId] = useState<number | null>(null);
 
   // Cargar lista de proveedores desde la base de datos
   useEffect(() => {
@@ -35,7 +36,7 @@ const Arrivals: React.FC = () => {
   }, [debouncedSearchTerm, filterProvider, filterStatus, filterFacturaStatus]);
 
   // Usar usePolling con paginación y búsqueda en servidor
-  const { data: responseData, isLoading } = usePolling<PaginatedReceivedOrders>({
+  const { data: responseData, isLoading, setData } = usePolling<PaginatedReceivedOrders>({
     fetcher: () => ArrivalsService.getReceivedOrders({
       lineaNegocio,
       page: currentPage,
@@ -92,6 +93,19 @@ const Arrivals: React.FC = () => {
     setIsPanelOpen(true);
   };
 
+  const refreshOrders = async () => {
+    const fresh = await ArrivalsService.getReceivedOrders({
+      lineaNegocio,
+      page: currentPage,
+      limit: 25,
+      search: debouncedSearchTerm,
+      provider: filterProvider,
+      status: filterStatus,
+      facturaStatus: filterFacturaStatus
+    });
+    setData(fresh);
+  };
+
   const handleLiberar = async (numeroPreAviso?: string): Promise<{ success: boolean; message: string }> => {
     if (!numeroPreAviso) return { success: false, message: 'Número de preaviso no especificado' };
     try {
@@ -100,20 +114,35 @@ const Arrivals: React.FC = () => {
         return { success: false, message: data.message || 'Error al procesar la liberación' };
       }
       // Refrescar las órdenes para reflejar el nuevo estado
-      await ArrivalsService.getReceivedOrders({
-        lineaNegocio,
-        page: currentPage,
-        limit: 25,
-        search: debouncedSearchTerm,
-        provider: filterProvider,
-        status: filterStatus
-      });
+      await refreshOrders();
       return { 
         success: true, 
         message: data.message || `Se ha autorizado la liberación a SAP para el preaviso ${numeroPreAviso}.` 
       };
     } catch (e: any) {
       return { success: false, message: e?.message || 'Error de conexión al liberar' };
+    }
+  };
+
+  const handleReprocesar = async (idRecepcion: number): Promise<{ success: boolean; message: string }> => {
+    setReprocessingId(idRecepcion);
+    try {
+      const data = await ArrivalsService.reprocesarSAP(idRecepcion);
+      if (data.status !== 'success') {
+        return { success: false, message: data.message || 'Error al reprocesar recepción en SAP.' };
+      }
+      await refreshOrders();
+      setTimeout(() => {
+        refreshOrders().catch(() => {});
+      }, 4000);
+      return {
+        success: true,
+        message: data.message || `Recepción REC-${idRecepcion} enviada a reproceso hacia SAP.`
+      };
+    } catch (e: any) {
+      return { success: false, message: e?.message || 'Error de conexión al reprocesar.' };
+    } finally {
+      setReprocessingId(null);
     }
   };
 
@@ -152,6 +181,8 @@ const Arrivals: React.FC = () => {
             orders={orders}
             isLoading={isLoading && orders.length === 0}
             onOpenDetail={handleOpenDetail}
+            onReprocesar={handleReprocesar}
+            reprocessingId={reprocessingId}
             currentPage={currentPage}
             onPageChange={setCurrentPage}
             totalPages={pagination.totalPages}
@@ -167,6 +198,8 @@ const Arrivals: React.FC = () => {
           orders={orders}
           documentsMap={documentsMap}
           onLiberar={handleLiberar}
+          onReprocesar={handleReprocesar}
+          reprocessingId={reprocessingId}
           lineaNegocioLabel={lineaNegocioLabel}
         />
       </div>

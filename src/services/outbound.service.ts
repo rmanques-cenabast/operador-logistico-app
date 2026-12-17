@@ -55,6 +55,20 @@ export interface OutboundMetrics {
   Urgentes: number;
 }
 
+const parseJsonSafe = async (res: Response, fallbackMsg: string) => {
+  const text = await res.text();
+  let json: any = {};
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`Error HTTP ${res.status}: ${fallbackMsg}`);
+  }
+  if (!res.ok) {
+    throw new Error(json?.message || `Error HTTP ${res.status}: ${fallbackMsg}`);
+  }
+  return json;
+};
+
 export const OutboundService = {
   getMetrics: async (canal?: string): Promise<OutboundMetrics> => {
     const query = new URLSearchParams();
@@ -64,7 +78,7 @@ export const OutboundService = {
     const res = await fetch(url, {
       headers: getApiHeaders()
     });
-    const json = await res.json();
+    const json = await parseJsonSafe(res, 'Error al cargar métricas de salidas');
     return json.data || {
       PendientesPicking: 0,
       EnPicking: 0,
@@ -95,14 +109,14 @@ export const OutboundService = {
     const res = await fetch(`${OUTBOUND_API_URL}/deliveries?${query.toString()}`, {
       headers: getApiHeaders()
     });
-    return await res.json();
+    return await parseJsonSafe(res, 'Error al cargar entregas de salida');
   },
 
   getDeliveryById: async (id: number | string): Promise<OutboundDelivery & { lineas: OutboundItem[] }> => {
     const res = await fetch(`${OUTBOUND_API_URL}/deliveries/${id}`, {
       headers: getApiHeaders()
     });
-    const json = await res.json();
+    const json = await parseJsonSafe(res, 'Error al obtener detalle de entrega');
     if (json.status !== 'success') {
       throw new Error(json.message || 'Error al obtener detalle de entrega');
     }
@@ -140,6 +154,24 @@ export const OutboundService = {
     const json = await res.json();
     if (json.status !== 'success') {
       throw new Error(json.message || 'Error al sincronizar con SAP');
+    }
+    return json;
+  },
+
+  retryDispatchToSap: async (id: number | string) => {
+    const res = await fetch(`${OUTBOUND_API_URL}/deliveries/${id}/dispatch`, {
+      method: 'POST',
+      headers: getApiHeaders()
+    });
+    const text = await res.text();
+    let json: any = {};
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      throw new Error(`Error HTTP ${res.status} al reintentar envío a SAP`);
+    }
+    if (!res.ok || json.status !== 'success') {
+      throw new Error(json.message || `Error HTTP ${res.status} al contabilizar en SAP`);
     }
     return json;
   }

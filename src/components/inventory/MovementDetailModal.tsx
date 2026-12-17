@@ -13,6 +13,7 @@ import {
 import { AdjustmentHeader, AdjustmentDetail } from '../../hooks/useInventoryData';
 import { getMovimientoTypeBadge, renderStockBadge } from './InventoryTable';
 import { getWarehouseInfo, getWarehouseLinea } from '../../constants/warehouses';
+import { formatDbDate, formatDbTime } from '../../utils/dateFormat';
 
 interface MovementDetailModalProps {
   header: AdjustmentHeader;
@@ -32,14 +33,10 @@ export const MovementDetailModal: React.FC<MovementDetailModalProps> = ({ header
 
   // Formato de fecha
   const fechaFmtCompleta = (() => {
-    const raw = header.Fecha_Creacion ? String(header.Fecha_Creacion).replace('Z', '') : '';
-    const d = raw ? new Date(raw) : null;
-    if (!d || isNaN(d.getTime())) return '-';
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const year = d.getFullYear();
-    const time = d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-    return `${day}-${month}-${year} (${time})`;
+    const fecha = formatDbDate(header.Fecha_Creacion);
+    if (fecha === '-') return '-';
+    const time = formatDbTime(header.Fecha_Creacion, true);
+    return time ? `${fecha} (${time})` : fecha;
   })();
 
   // Parsear logs de error de SAP si existen

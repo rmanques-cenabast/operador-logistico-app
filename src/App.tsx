@@ -54,7 +54,10 @@ const App: React.FC = () => {
                 <Route path="inventario/especial" element={<InventorySpecial />} />
                 <Route path="inventario/entradas-especiales" element={<InventorySpecial />} />
                 <Route path="salida" element={<Outbound />} />
-                <Route path="reportes" element={<Reports />} />
+                <Route path="reportes" element={<Reports activeView="overview" />} />
+                <Route path="reportes/conciliacion" element={<Reports activeView="reconciliation" />} />
+                <Route path="reportes/operacion" element={<Reports activeView="operations" />} />
+                <Route path="reportes/cierres" element={<Reports activeView="snapshots" />} />
                 <Route path="maestros/clientes" element={<MaestrosClientes />} />
                 <Route path="maestros/materiales" element={<MaestrosMateriales />} />
                 <Route path="maestros/proveedores" element={<MaestrosProveedores />} />

@@ -246,6 +246,13 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
                         >
                           {delivery.Documento_SAP_PGI}
                         </span>
+                      ) : delivery.Estado_SAP === 'ERROR' ? (
+                        <span
+                          className="px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold inline-block cursor-help"
+                          title={delivery.Observaciones || 'Error al contabilizar en SAP'}
+                        >
+                          ERROR SAP
+                        </span>
                       ) : (
                         <span className="text-slate-400 font-mono text-xs">-</span>
                       )}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye } from 'lucide-react';
+import { Eye, RefreshCw } from 'lucide-react';
 import { ArrivalOrder } from './ArrivalDetailModal';
 import { TableSkeleton } from '../common/TableSkeleton';
 
@@ -7,6 +7,8 @@ interface ArrivalsTableProps {
   orders: ArrivalOrder[];
   isLoading?: boolean;
   onOpenDetail: (rowId: string) => void;
+  onReprocesar?: (idRecepcion: number) => Promise<{ success: boolean; message: string }>;
+  reprocessingId?: number | null;
   currentPage: number;
   onPageChange: (page: number) => void;
   totalPages?: number;
@@ -17,6 +19,8 @@ export const ArrivalsTable: React.FC<ArrivalsTableProps> = ({
   orders,
   isLoading = false,
   onOpenDetail,
+  onReprocesar,
+  reprocessingId = null,
   currentPage,
   onPageChange,
   totalPages = 1,
@@ -121,6 +125,8 @@ export const ArrivalsTable: React.FC<ArrivalsTableProps> = ({
                       <span className={`inline-block px-3 py-1 rounded text-xs font-bold tracking-wide uppercase ${
                         order.sapStatus === 'SINCRONIZADO'
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          : order.sapStatus === 'SINC. FALLIDA'
+                          ? 'bg-rose-100 text-rose-800 border border-rose-200'
                           : order.sapStatus === 'ESP. LIBERACIÓN'
                           ? 'bg-blue-100 text-blue-800 border border-blue-200'
                           : 'bg-amber-100 text-amber-800 border border-amber-200'
@@ -129,13 +135,25 @@ export const ArrivalsTable: React.FC<ArrivalsTableProps> = ({
                       </span>
                     </td>
                     <td className="py-4 px-5 text-center">
-                      <button 
-                        onClick={() => onOpenDetail(order.rowId)}
-                        title="Ver Detalle y Documentos"
-                        className="p-2 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors inline-flex items-center justify-center"
-                      >
-                        <Eye size={18} />
-                      </button>
+                      <div className="flex items-center justify-center gap-1">
+                        <button 
+                          onClick={() => onOpenDetail(order.rowId)}
+                          title="Ver Detalle y Documentos"
+                          className="p-2 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors inline-flex items-center justify-center"
+                        >
+                          <Eye size={18} />
+                        </button>
+                        {onReprocesar && order.idRecepcion && !order.documentoSAP && (order.sapStatus === 'SINC. FALLIDA' || order.sapStatus === 'SINC. PENDIENTE') && (
+                          <button
+                            onClick={() => onReprocesar(order.idRecepcion!)}
+                            disabled={reprocessingId !== null}
+                            title={order.sapStatus === 'SINC. FALLIDA' ? 'Reprocesar envío a SAP' : 'Ejecutar envío a SAP ahora'}
+                            className="p-2 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <RefreshCw size={17} className={reprocessingId === order.idRecepcion ? 'animate-spin' : ''} />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

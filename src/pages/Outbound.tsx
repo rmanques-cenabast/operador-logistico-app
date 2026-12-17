@@ -6,6 +6,7 @@ import { OutboundFilters } from '../components/outbound/OutboundFilters';
 import { OutboundTable } from '../components/outbound/OutboundTable';
 import { PickingDetailModal } from '../components/outbound/PickingDetailModal';
 import { useAuth } from '../contexts/AuthContext';
+import { useDebounce } from '../hooks/useDebounce';
 
 const Outbound: React.FC = () => {
   const { lineaNegocio, lineaNegocioLabel } = useAuth();
@@ -21,10 +22,18 @@ const Outbound: React.FC = () => {
   const [syncing, setSyncing] = useState<boolean>(false);
   const [syncBanner, setSyncBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const debouncedSearch = useDebounce(searchTerm, 400);
   const [statusFilter, setStatusFilter] = useState<string>('TODOS');
   const [tipoDestinatarioFilter, setTipoDestinatarioFilter] = useState<string>('TODOS');
-  const [fechaDesde, setFechaDesde] = useState<string>('2026-04-01');
-  const [fechaHasta, setFechaHasta] = useState<string>('2026-07-31');
+  const getDefaultDates = () => {
+    const hoy = new Date();
+    const desde = new Date(hoy.getFullYear(), hoy.getMonth() - 4, hoy.getDate());
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { desde: fmt(desde), hasta: fmt(hoy) };
+  };
+  const defaultDates = getDefaultDates();
+  const [fechaDesde, setFechaDesde] = useState<string>(defaultDates.desde);
+  const [fechaHasta, setFechaHasta] = useState<string>(defaultDates.hasta);
   const [selectedDelivery, setSelectedDelivery] = useState<OutboundDelivery | null>(null);
 
   // ESTADOS DE PAGINACIÓN (10 O 15 POR PÁGINA)
@@ -39,7 +48,7 @@ const Outbound: React.FC = () => {
       const [deliveriesRes, metricsRes] = await Promise.all([
         OutboundService.getDeliveries({
           status: statusFilter,
-          search: searchTerm,
+          search: debouncedSearch,
           canal: lineaNegocio,
           tipoDestinatario: tipoDestinatarioFilter,
           page: currentPage,
@@ -57,12 +66,16 @@ const Outbound: React.FC = () => {
       if (metricsRes) {
         setMetrics(metricsRes);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching outbound data:', err);
+      setSyncBanner({
+        type: 'error',
+        message: err?.message || 'Error al cargar el listado de entregas de salida.'
+      });
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, searchTerm, lineaNegocio, tipoDestinatarioFilter, currentPage, itemsPerPage]);
+  }, [statusFilter, debouncedSearch, lineaNegocio, tipoDestinatarioFilter, currentPage, itemsPerPage]);
 
   useEffect(() => {
     fetchData();

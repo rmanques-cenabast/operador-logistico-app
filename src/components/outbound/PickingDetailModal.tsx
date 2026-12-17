@@ -11,7 +11,8 @@ import {
   FileText,
   PackageCheck,
   Check,
-  Send
+  Send,
+  RefreshCw
 } from 'lucide-react';
 import { OutboundDelivery, OutboundItem, OutboundService } from '../../services/outbound.service';
 
@@ -28,6 +29,7 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
 }) => {
   const [delivery, setDelivery] = useState<(OutboundDelivery & { lineas: OutboundItem[] }) | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [retrying, setRetrying] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [picking, setPicking] = useState<boolean>(false);
@@ -122,6 +124,26 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
   const totalSolicitado = delivery?.lineas?.reduce((acc, l) => acc + Number(l.Cantidad_Solicitada || 0), 0) || 0;
   const totalPickeado = delivery?.lineas?.reduce((acc, l) => acc + Number(l.Cantidad_Pickeada || 0), 0) || 0;
 
+  const handleRetrySap = async () => {
+    if (!delivery || retrying) return;
+    setRetrying(true);
+    try {
+      await OutboundService.retryDispatchToSap(delivery.IdEntrega);
+      const updated = await OutboundService.getDeliveryById(delivery.IdEntrega);
+      setDelivery(updated);
+      if (onDispatched) onDispatched();
+    } catch {
+      // Recargar el detalle para mostrar el mensaje actualizado de Observaciones
+      try {
+        const refreshed = await OutboundService.getDeliveryById(delivery.IdEntrega);
+        setDelivery(refreshed);
+        if (onDispatched) onDispatched();
+      } catch { /* ignore */ }
+    } finally {
+      setRetrying(false);
+    }
+  };
+
   return (
     // OVERLAY: Fondo atenuado sólido limpio (SIN backdrop-blur)
     <div 
@@ -129,7 +151,7 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
       onClick={onClose}
     >
       <div 
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[88vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-[1200px] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* HEADER MODAL */}
@@ -244,16 +266,26 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
 
                   {/* PASO 4: SALIDA SAP (PGI 601) */}
                   <div className={`flex flex-col items-center text-center p-2.5 rounded-lg bg-white border shadow-xs ${
-                    isDespachado ? 'border-emerald-300 ring-2 ring-emerald-500/20' : 'border-slate-200 opacity-60'
+                    isDespachado
+                      ? 'border-emerald-300 ring-2 ring-emerald-500/20'
+                      : delivery.Estado_SAP === 'ERROR'
+                        ? 'border-red-300 ring-2 ring-red-500/20 bg-red-50/40'
+                        : 'border-slate-200 opacity-60'
                   }`}>
                     <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold mb-1 ${
-                      isDespachado ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500'
+                      isDespachado
+                        ? 'bg-emerald-500 text-white'
+                        : delivery.Estado_SAP === 'ERROR'
+                          ? 'bg-red-600 text-white'
+                          : 'bg-slate-200 text-slate-500'
                     }`}>
-                      {isDespachado ? <Check size={13} strokeWidth={3} /> : '4'}
+                      {isDespachado ? <Check size={13} strokeWidth={3} /> : delivery.Estado_SAP === 'ERROR' ? <AlertCircle size={13} strokeWidth={2.5} /> : '4'}
                     </div>
                     <span className="text-[10px] font-bold text-slate-800 uppercase">4. SALIDA SAP (601)</span>
-                    <span className="text-[9px] text-emerald-700 font-mono font-bold">
-                      {delivery.Documento_SAP_PGI || 'PGI MOV. 601'}
+                    <span className={`text-[9px] font-mono font-bold ${
+                      delivery.Estado_SAP === 'ERROR' ? 'text-red-600' : 'text-emerald-700'
+                    }`}>
+                      {delivery.Estado_SAP === 'ERROR' ? 'ERROR SAP' : (delivery.Documento_SAP_PGI || 'PGI MOV. 601')}
                     </span>
                   </div>
 
@@ -272,6 +304,14 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
                     </span>
                   </div>
                 </div>
+                {delivery.Estado_SAP === 'ERROR' && !(delivery.Observaciones && /(?:pos(?:ición|icion)?\.?\s*)(\d+)/i.test(delivery.Observaciones)) && (
+                  <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 flex items-center gap-2 text-[11px] text-red-700">
+                    <AlertCircle size={14} className="text-red-500 shrink-0" />
+                    <span className="truncate" title={delivery.Observaciones || ''}>
+                      <strong className="font-semibold">SAP:</strong> {delivery.Observaciones || 'Error al contabilizar la salida en SAP.'}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* GRID DE DATOS CLAVE (TEXTOS CENTRADOS) */}
@@ -325,9 +365,6 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
                       <span className="text-emerald-700">DESPACHADO CONFORME</span>
                     )}
                   </div>
-                  <span className="text-[10px] text-slate-500 uppercase mt-1 block truncate">
-                    OPERADOR: {delivery.Usuario_OL || 'OPERADOR_BODEGA'}
-                  </span>
                 </div>
 
                 {/* GUÍA DTE */}
@@ -395,8 +432,13 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
                     <tbody className="divide-y divide-slate-100 text-xs">
                       {delivery.lineas.map((linea) => {
                         const completado = Number(linea.Cantidad_Pickeada) >= Number(linea.Cantidad_Solicitada) && Number(linea.Cantidad_Solicitada) > 0;
+                        const posMatch = delivery.Estado_SAP === 'ERROR' && delivery.Observaciones
+                          ? delivery.Observaciones.match(/(?:pos(?:ición|icion)?\.?\s*)(\d+)/i)
+                          : null;
+                        const hasSapRowError = posMatch !== null && Number(posMatch[1]) === Number(linea.Posicion);
                         return (
-                          <tr key={linea.IdDetalle} className="hover:bg-slate-50/60 transition-colors">
+                          <React.Fragment key={linea.IdDetalle}>
+                          <tr className={`${hasSapRowError ? 'border-l-2 border-l-red-500 bg-white' : 'hover:bg-slate-50/60'} transition-colors`}>
                             {/* POS */}
                             <td className="py-3 px-3 text-center font-mono text-slate-400 text-[11px]">
                               {linea.Posicion}
@@ -433,7 +475,11 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
                             {/* LOTE FÍSICO */}
                             <td className="py-3 px-3 text-center whitespace-nowrap">
                               {linea.Lote_SAP ? (
-                                <span className="inline-flex items-center font-mono font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                                <span className={`inline-flex items-center font-mono font-bold px-2 py-0.5 rounded border ${
+                                  hasSapRowError
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : 'bg-blue-50 text-blue-700 border-blue-200'
+                                }`}>
                                   {linea.Lote_SAP}
                                 </span>
                               ) : (
@@ -445,7 +491,12 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
 
                             {/* ESTADO */}
                             <td className="py-3 px-3 text-center whitespace-nowrap">
-                              {linea.Estado_Item === 'PICKEADO' || completado || isConfirmed ? (
+                              {hasSapRowError ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-700 bg-red-50 px-2.5 py-1 rounded-full border border-red-200 uppercase tracking-wide">
+                                  <AlertCircle size={11} />
+                                  ERROR SAP
+                                </span>
+                              ) : linea.Estado_Item === 'PICKEADO' || completado || isConfirmed ? (
                                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 uppercase tracking-wide">
                                   <CheckCircle2 size={11} />
                                   PICKEADO OL
@@ -458,6 +509,23 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
                               )}
                             </td>
                           </tr>
+                          {hasSapRowError && (
+                            <tr className="bg-slate-50/80 border-l-2 border-l-red-500">
+                              <td colSpan={7} className="py-2 px-4 text-xs text-slate-600 border-t border-slate-100">
+                                <div className="flex items-center gap-2 font-sans">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-red-600 shrink-0">
+                                    <AlertCircle size={12} />
+                                    Detalle SAP
+                                  </span>
+                                  <span className="text-slate-300">|</span>
+                                  <span className="text-slate-700">
+                                    {(delivery.Observaciones || '').replace(/^Error al contabilizar en SAP:\s*/i, '')}
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                          </React.Fragment>
                         );
                       })}
                     </tbody>
@@ -489,12 +557,29 @@ export const PickingDetailModal: React.FC<PickingDetailModalProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 bg-purple-50 px-3 py-1.5 rounded-xl border border-purple-200">
                   <PackageCheck size={14} />
-                  PICKEO 100% ({delivery?.Usuario_OL || 'WMS_OL'})
+                  PICKEO 100%
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-xl border border-blue-200">
-                  <Clock size={14} className="animate-pulse" />
-                  EN COLA DE SINCRONIZACIÓN SAP (WORKER)
-                </span>
+                {delivery?.Estado_SAP === 'ERROR' ? (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-700 bg-red-50 px-3.5 py-1.5 rounded-xl border border-red-200">
+                      <AlertCircle size={14} />
+                      ERROR AL SINCRONIZAR CON SAP
+                    </span>
+                    <button
+                      onClick={handleRetrySap}
+                      disabled={retrying}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-3.5 py-1.5 rounded-xl shadow-xs transition-colors cursor-pointer uppercase tracking-wider"
+                    >
+                      <RefreshCw size={13} className={retrying ? 'animate-spin' : ''} />
+                      {retrying ? 'REINTENTANDO...' : 'REINTENTAR SAP'}
+                    </button>
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 bg-blue-50 px-3.5 py-1.5 rounded-xl border border-blue-200">
+                    <Clock size={14} className="animate-pulse" />
+                    EN COLA DE SINCRONIZACIÓN SAP (WORKER)
+                  </span>
+                )}
               </div>
             ) : (
               <div className="flex items-center gap-2">

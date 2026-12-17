@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { X, RefreshCw } from 'lucide-react';
 import { ArrivalsService } from '../../services/arrivals.service';
 import { ArrivalFlowStepper } from './detail/ArrivalFlowStepper';
 import { SapReleaseStrategyCard } from './detail/SapReleaseStrategyCard';
@@ -48,6 +48,8 @@ interface ArrivalDetailModalProps {
   orders: ArrivalOrder[];
   documentsMap: Record<string, any[]>;
   onLiberar: (numeroPreAviso?: string) => Promise<any>;
+  onReprocesar?: (idRecepcion: number) => Promise<{ success: boolean; message: string }>;
+  reprocessingId?: number | null;
   lineaNegocioLabel?: string;
 }
 
@@ -57,7 +59,9 @@ export const ArrivalDetailModal: React.FC<ArrivalDetailModalProps> = ({
   selectedRowId,
   orders,
   documentsMap,
-  onLiberar
+  onLiberar,
+  onReprocesar,
+  reprocessingId = null
 }) => {
   const [poReleaseInfo, setPoReleaseInfo] = useState<any | null>(null);
   const [checkingPo, setCheckingPo] = useState<boolean>(false);
@@ -77,6 +81,41 @@ export const ArrivalDetailModal: React.FC<ArrivalDetailModalProps> = ({
   const headerInfo = targetOrder || selectedLines[0];
 
   const isEsperandoLiberacion = selectedLines.some(l => l.sapStatus === 'ESP. LIBERACIÓN');
+  const canReprocess = Boolean(
+    headerInfo?.idRecepcion &&
+    !headerInfo?.documentoSAP &&
+    (headerInfo?.sapStatus === 'SINC. FALLIDA' || headerInfo?.sapStatus === 'SINC. PENDIENTE')
+  );
+  const isThisReprocessing = Boolean(headerInfo?.idRecepcion && reprocessingId === headerInfo.idRecepcion);
+
+  const handleReprocesarClick = async () => {
+    if (!headerInfo?.idRecepcion || !onReprocesar) return;
+    try {
+      const res = await onReprocesar(headerInfo.idRecepcion);
+      if (res && res.success === false) {
+        setReleaseStatusModal({
+          type: 'error',
+          actionType: 'reprocess',
+          title: 'No se pudo reprocesar hacia SAP',
+          message: res.message || 'Ocurrió un inconveniente al intentar reenviar la recepción a SAP.'
+        });
+      } else {
+        setReleaseStatusModal({
+          type: 'success',
+          actionType: 'reprocess',
+          title: '¡Reproceso Iniciado!',
+          message: res?.message || `La recepción REC-${headerInfo.idRecepcion} fue enviada a reproceso hacia SAP.`
+        });
+      }
+    } catch (err: any) {
+      setReleaseStatusModal({
+        type: 'error',
+        actionType: 'reprocess',
+        title: 'Error de Comunicación',
+        message: err?.message || 'No fue posible comunicarse con el servidor.'
+      });
+    }
+  };
 
   const handleLiberarClick = async () => {
     if (poReleaseInfo && !poReleaseInfo.estaLiberado) {
@@ -261,7 +300,22 @@ export const ArrivalDetailModal: React.FC<ArrivalDetailModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="panel-footer" style={{ padding: '16px 24px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', background: '#f8fafc' }}>
+        <div className="panel-footer" style={{ padding: '16px 24px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', background: '#f8fafc' }}>
+          <div>
+            {canReprocess && onReprocesar && (
+              <button
+                type="button"
+                onClick={handleReprocesarClick}
+                disabled={reprocessingId !== null}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm cursor-pointer"
+              >
+                <RefreshCw size={14} className={isThisReprocessing ? 'animate-spin' : ''} />
+                {isThisReprocessing
+                  ? 'Reprocesando...'
+                  : (headerInfo?.sapStatus === 'SINC. FALLIDA' ? 'Reprocesar a SAP' : 'Sincronizar ahora a SAP')}
+              </button>
+            )}
+          </div>
           <button className="btn" onClick={onClose} style={{ background: 'white', border: '1px solid #cbd5e1', color: '#0f172a', padding: '8px 18px', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>
             Cerrar
           </button>

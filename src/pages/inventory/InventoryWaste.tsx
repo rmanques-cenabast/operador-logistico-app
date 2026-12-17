@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useInventoryData, AdjustmentHeader, AdjustmentDetail } from '../../hooks/useInventoryData';
 import { InventoryFilters } from '../../components/inventory/InventoryFilters';
 import { InventoryTable } from '../../components/inventory/InventoryTable';
+import { parseDbDateLocal } from '../../utils/dateFormat';
 
 const InventoryWaste: React.FC = () => {
   const { lineaNegocio } = useAuth();
@@ -60,20 +61,20 @@ const InventoryWaste: React.FC = () => {
     });
   }, [adjustments, selectedTipoStock, selectedTipoMov, searchTerm]);
 
-  let mermasConFecha = adjustments.flatMap(h =>
-    h.detalles
+  let mermasConFecha = adjustments.flatMap(h => {
+    const fechaObj = parseDbDateLocal(h.Fecha_Creacion);
+    return h.detalles
       .filter(d => d.Cantidad < 0 || d.Tipo_Movimiento === '555')
-      .map(d => ({ ...d, fechaObj: new Date(h.Fecha_Creacion) }))
-  );
+      .map(d => ({ ...d, fechaObj }));
+  });
 
   if (mermasFechaDesde) {
-    const desde = new Date(mermasFechaDesde);
-    mermasConFecha = mermasConFecha.filter(m => new Date(m.fechaObj) >= desde);
+    const desde = new Date(`${mermasFechaDesde}T00:00:00`);
+    mermasConFecha = mermasConFecha.filter(m => m.fechaObj && m.fechaObj >= desde);
   }
   if (mermasFechaHasta) {
-    const hasta = new Date(mermasFechaHasta);
-    hasta.setHours(23, 59, 59, 999);
-    mermasConFecha = mermasConFecha.filter(m => new Date(m.fechaObj) <= hasta);
+    const hasta = new Date(`${mermasFechaHasta}T23:59:59.999`);
+    mermasConFecha = mermasConFecha.filter(m => m.fechaObj && m.fechaObj <= hasta);
   }
 
   return (

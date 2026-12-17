@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { FileText, Loader2, Eye, X, Download, FileX, RefreshCw } from 'lucide-react';
 import { VISOR_API_URL } from '../../../config/api';
 import { ArrivalOrder } from '../ArrivalDetailModal';
+import { formatDbDate, formatDbTime } from '../../../utils/dateFormat';
 
 interface ArrivalDocumentsSectionProps {
   lines: ArrivalOrder[];
@@ -226,10 +227,9 @@ export const ArrivalDocumentsSection: React.FC<ArrivalDocumentsSectionProps> = (
                         {doc.numeroFactura && <> | Factura: <strong style={{ color: '#1e293b' }}>{doc.numeroFactura}</strong></>}
                         {' '}| Subido el: {(() => {
                           if (!doc.fechaSubida) return '-';
-                          const d = new Date(doc.fechaSubida);
-                          const fechaStr = d.toLocaleDateString('es-CL', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' });
-                          const horaStr = d.toLocaleTimeString('es-CL', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hour12: false });
-                          return `${fechaStr} a las ${horaStr} hrs`;
+                          const fechaStr = formatDbDate(doc.fechaSubida);
+                          const horaStr = formatDbTime(doc.fechaSubida);
+                          return horaStr ? `${fechaStr} a las ${horaStr} hrs` : fechaStr;
                         })()}
                       </div>
                     </div>

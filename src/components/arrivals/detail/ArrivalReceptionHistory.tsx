@@ -1,6 +1,7 @@
 import React from 'react';
 import { Calendar, CheckCircle, Paperclip, Loader2 } from 'lucide-react';
 import { ArrivalOrder } from '../ArrivalDetailModal';
+import { formatDbDate, formatDbTime } from '../../../utils/dateFormat';
 
 interface ArrivalReceptionHistoryProps {
   lines: ArrivalOrder[];
@@ -55,10 +56,9 @@ export const ArrivalReceptionHistory: React.FC<ArrivalReceptionHistoryProps> = (
               </tr>
             ) : (
               lines.flatMap(line => (line.historialEntregas || []).map((entrega: any, idx: number) => {
-                const d = entrega.fecha ? new Date(entrega.fecha) : null;
-                const fechaFmt = d ? d.toLocaleDateString('es-CL', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' }) : '-';
-                const horaFmt = d ? d.toLocaleTimeString('es-CL', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-                const vencFmt = entrega.vencimiento ? new Date(entrega.vencimiento).toLocaleDateString('es-CL', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' }) : '-';
+                const fechaFmt = formatDbDate(entrega.fecha);
+                const horaFmt = formatDbTime(entrega.fecha);
+                const vencFmt = formatDbDate(entrega.vencimiento);
                 
                 const facEntrega = entrega.factura || line.numeroFactura;
                 const docSAP = entrega.docSAP;

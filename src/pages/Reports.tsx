@@ -1,270 +1,419 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Header from '../components/Header';
-import { useInventoryData } from '../hooks/useInventoryData';
 import { useAuth } from '../contexts/AuthContext';
-import { CustomDatePicker } from '../components/common/CustomDatePicker';
-import { BarChart2, Route, Box, TrendingUp } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { extractUniqueOptions, calculateDashboardMetrics } from '../utils/reportsLogic';
+import {
+  Download,
+  Camera,
+  Loader2,
+  Calendar,
+  CheckCircle2,
+  AlertCircle,
+  X
+} from 'lucide-react';
+import { LineaNegocio, OverviewResponse, reportsService } from '../services/reportsService';
+import { OverviewTab } from '../components/reports/OverviewTab';
+import { ReconciliationTab } from '../components/reports/ReconciliationTab';
+import { OperationsTab } from '../components/reports/OperationsTab';
+import { SnapshotsTab } from '../components/reports/SnapshotsTab';
+import { TraceDetailModal } from '../components/reports/TraceDetailModal';
+import { formatShortDate } from '../components/reports/reportBadges';
+import { formatDbTime } from '../utils/dateFormat';
 
-const getTodayStr = () => {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+export type ReportView = 'overview' | 'reconciliation' | 'operations' | 'snapshots';
+
+interface ReportsProps {
+  activeView?: ReportView;
+}
+
+const VIEW_META: Record<ReportView, { title: string; subtitle: string; showSnapshotControls: boolean }> = {
+  overview: {
+    title: 'Reportes — Resumen Ejecutivo',
+    subtitle: 'Torre de control diaria: stock valorizado, desfases no explicados, quiebres y alertas críticas del cierre.',
+    showSnapshotControls: true
+  },
+  reconciliation: {
+    title: 'Reportes — Conciliación y Desfases',
+    subtitle: 'Cartola diaria de stock (Ayer + Inbound - Outbound ± Ajustes vs SAP Real) con trazabilidad SKU por SKU.',
+    showSnapshotControls: true
+  },
+  operations: {
+    title: 'Reportes — Operación Global',
+    subtitle: 'Consolidado operativo de Inbound, Outbound, Mermas/Rutas de Inventario y Salud de Sincronización SAP.',
+    showSnapshotControls: false
+  },
+  snapshots: {
+    title: 'Reportes — Cierres e Histórico',
+    subtitle: 'Bitácora inmutable de fotografías diarias (MB52), captura manual de contingencia y comparador entre fechas.',
+    showSnapshotControls: true
+  }
 };
 
-const getDaysAgoStr = (days: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
-const Reports: React.FC = () => {
-  const { adjustments } = useInventoryData();
+const Reports: React.FC<ReportsProps> = ({ activeView = 'overview' }) => {
   const { lineaNegocio, lineaNegocioLabel } = useAuth();
-  
-  // Línea de negocio activa según el Visor seleccionado en cabecera
-  const activeLoB = lineaNegocio;
-  
-  // Dashboard Filters
-  const [originFilter, setOriginFilter] = useState('TODOS');
-  const [destFilter, setDestFilter] = useState('TODOS');
-  const [materialFilter, setMaterialFilter] = useState('TODOS');
-  // Rango de fechas seleccionable mediante CustomDatePicker (por defecto 90 días)
-  const [startDate, setStartDate] = useState<string>(() => getDaysAgoStr(90));
-  const [endDate, setEndDate] = useState<string>(() => getTodayStr());
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  // Reiniciar filtros al cambiar de visor (Farmacias Privadas / Intermediación)
+  const accentColor = lineaNegocio === 'INT' ? '#059669' : '#2563eb';
+  const meta = VIEW_META[activeView];
+
+  const urlFecha = searchParams.get('fecha') || '';
+  const urlSnapshotId = searchParams.get('idSnapshot') ? Number(searchParams.get('idSnapshot')) : undefined;
+  const urlClasificacion = searchParams.get('clasificacion') || 'TODOS';
+
+  const [selectedFecha, setSelectedFecha] = useState<string>(urlFecha);
+  const [selectedSnapshotId, setSelectedSnapshotId] = useState<number | undefined>(urlSnapshotId);
+  const [trendDays, setTrendDays] = useState<number>(30);
+
+  const [overviewData, setOverviewData] = useState<OverviewResponse | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState<boolean>(false);
+  const [capturing, setCapturing] = useState<boolean>(false);
+  const [confirmCaptureTarget, setConfirmCaptureTarget] = useState<LineaNegocio | null>(null);
+  const [exporting, setExporting] = useState<boolean>(false);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
+
+  // Estado del panel lateral de trazabilidad ("¿Por qué cambió?")
+  const [traceTarget, setTraceTarget] = useState<{ almacen: string; material: string } | null>(null);
+
+  // Sincronizar si cambian los query params desde navegación interna
   useEffect(() => {
-    setOriginFilter('TODOS');
-    setDestFilter('TODOS');
-    setMaterialFilter('TODOS');
+    if (urlFecha) setSelectedFecha(urlFecha);
+    setSelectedSnapshotId(urlSnapshotId);
+  }, [urlFecha, urlSnapshotId]);
+
+  // Al cambiar de visor (FP / INT) reiniciar selección de fecha/snapshot
+  useEffect(() => {
+    setSelectedFecha('');
+    setSelectedSnapshotId(undefined);
+    setBanner(null);
   }, [lineaNegocio]);
 
-  // Extract available options dynamically based on active profile
-  const { origins, destinations, materials } = useMemo(() => 
-    extractUniqueOptions(adjustments, activeLoB), 
-  [adjustments, activeLoB]);
+  const loadOverview = useCallback(async () => {
+    if (!meta.showSnapshotControls) return;
+    setLoadingOverview(true);
+    try {
+      const res = await reportsService.getOverview({
+        linea: lineaNegocio,
+        fecha: selectedFecha || undefined,
+        idSnapshot: selectedSnapshotId,
+        days: trendDays
+      });
+      setOverviewData(res);
+      if (!selectedFecha && res.snapshot?.fechaCorte) {
+        setSelectedFecha(res.snapshot.fechaCorte);
+      }
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Error al cargar información de cierres.' });
+    } finally {
+      setLoadingOverview(false);
+    }
+  }, [lineaNegocio, selectedFecha, selectedSnapshotId, trendDays, meta.showSnapshotControls]);
 
-  // Calculate metrics based on current filters
-  const { totalUnits, topMaterial, topRoute, topRoutes, chartData } = useMemo(() => 
-    calculateDashboardMetrics(adjustments, {
-      activeLoB,
-      origin: originFilter,
-      destination: destFilter,
-      material: materialFilter,
-      startDate,
-      endDate
-    }),
-  [adjustments, activeLoB, originFilter, destFilter, materialFilter, startDate, endDate]);
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview, refreshTrigger]);
 
-  const chartColor = lineaNegocio === 'INT' ? '#059669' : '#2563eb';
+  const handleRequestSnapshot = (target: LineaNegocio) => {
+    if (capturing) return;
+    setConfirmCaptureTarget(target);
+  };
+
+  const handleConfirmRunSnapshot = async () => {
+    const target = confirmCaptureTarget;
+    if (!target) return;
+    setConfirmCaptureTarget(null);
+
+    setCapturing(true);
+    setBanner(null);
+    try {
+      const res = await reportsService.runSnapshot({ linea: target });
+      const primary = Array.isArray(res) ? res.find((r: any) => r.lineaNegocio === lineaNegocio) || res[0] : res;
+      const newFecha = primary?.fechaCorte || '';
+      if (primary?.estado !== 'FALLIDO') {
+        setSelectedFecha(newFecha);
+        setSelectedSnapshotId(undefined);
+      }
+      setRefreshTrigger((n) => n + 1);
+      if (primary?.estado === 'FALLIDO') {
+        setBanner({
+          type: 'error',
+          text: primary?.observaciones || `La captura de ${target} falló (0/${primary?.almacenesEsperados ?? 15} almacenes).`
+        });
+      } else {
+        setBanner({
+          type: 'success',
+          text: `Cierre capturado correctamente (${primary?.estado || 'COMPLETADO'}): ${primary?.totalMateriales ?? 0} SKUs, ${primary?.totalLotes ?? 0} lotes.`
+        });
+      }
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Error al ejecutar captura manual de snapshot.' });
+    } finally {
+      setCapturing(false);
+    }
+  };
+
+  const handleDownloadExcel = async (fechaOverride?: string, idSnapOverride?: number) => {
+    setExporting(true);
+    setBanner(null);
+    try {
+      await reportsService.downloadDailyExcel({
+        linea: lineaNegocio,
+        fecha: fechaOverride ?? (selectedFecha || undefined),
+        idSnapshot: idSnapOverride ?? selectedSnapshotId
+      });
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'No se pudo generar el Informe Diario Excel.' });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleJumpToReconciliation = (clasificacion: string = 'TODOS') => {
+    const qs = new URLSearchParams();
+    if (clasificacion && clasificacion !== 'TODOS') qs.set('clasificacion', clasificacion);
+    if (selectedFecha) qs.set('fecha', selectedFecha);
+    if (selectedSnapshotId) qs.set('idSnapshot', String(selectedSnapshotId));
+    navigate(`/reportes/conciliacion${qs.toString() ? `?${qs.toString()}` : ''}`);
+  };
+
+  const handleSelectSnapshotFromHistory = (fechaCorte: string, idSnapshot: number) => {
+    const qs = new URLSearchParams({ fecha: fechaCorte, idSnapshot: String(idSnapshot) });
+    navigate(`/reportes?${qs.toString()}`);
+  };
+
+  const handleChangeDateSelector = (val: string) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (val.startsWith('SNAP_')) {
+      const id = Number(val.replace('SNAP_', ''));
+      setSelectedSnapshotId(id);
+      nextParams.set('idSnapshot', String(id));
+    } else {
+      setSelectedSnapshotId(undefined);
+      setSelectedFecha(val);
+      nextParams.delete('idSnapshot');
+      if (val) nextParams.set('fecha', val);
+      else nextParams.delete('fecha');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const availableDates = overviewData?.availableDates || [];
+  const activeSnap = overviewData?.snapshot;
 
   return (
     <>
       <Header showSearch={false} />
-      <main className="page-content">
-        <h2 className="page-title">Central de Reportes</h2>
-        <p className="page-subtitle" style={{ marginBottom: '24px' }}>
-          Análisis de flujo de materiales y rutas de almacén ({lineaNegocioLabel}).
-        </p>
-
-        {/* Filters Bar */}
-        <div style={{ background: 'white', padding: '16px 20px', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '16px', display: 'flex', gap: '16px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <div style={{ flex: 1, minWidth: '150px' }}>
-            <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px', letterSpacing: '0.5px' }}>ALMACÉN ORIGEN</label>
-            <select value={originFilter} onChange={e => setOriginFilter(e.target.value)} style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '0.85rem' }}>
-              <option value="TODOS">Todos los Orígenes</option>
-              {origins.map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </div>
-          <div style={{ flex: 1, minWidth: '150px' }}>
-            <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px', letterSpacing: '0.5px' }}>ALMACÉN DESTINO</label>
-            <select value={destFilter} onChange={e => setDestFilter(e.target.value)} style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '0.85rem' }}>
-              <option value="TODOS">Todos los Destinos</option>
-              {destinations.map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </div>
-          <div style={{ flex: 1, minWidth: '150px' }}>
-            <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px', letterSpacing: '0.5px' }}>TIPO DE MATERIAL / SKU</label>
-            <input 
-              list="material-options"
-              placeholder="Todas las Categorías..."
-              value={materialFilter === 'TODOS' ? '' : materialFilter} 
-              onChange={e => {
-                const val = e.target.value;
-                setMaterialFilter(val.trim() === '' ? 'TODOS' : val);
-              }} 
-              style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '0.85rem' }} 
-            />
-            <datalist id="material-options">
-              {materials.map(m => <option key={m} value={m} />)}
-            </datalist>
-          </div>
-          <div style={{ flex: 1, minWidth: '150px' }}>
-            <CustomDatePicker
-              label="FECHA DESDE"
-              placeholder="dd/mm/aaaa"
-              value={startDate}
-              onChange={setStartDate}
-              maxDate={endDate}
-            />
-          </div>
-          <div style={{ flex: 1, minWidth: '150px' }}>
-            <CustomDatePicker
-              label="FECHA HASTA"
-              placeholder="dd/mm/aaaa"
-              value={endDate}
-              onChange={setEndDate}
-              minDate={startDate}
-            />
-          </div>
-          <div>
-            <button 
-              type="button"
-              onClick={() => { 
-                setOriginFilter('TODOS'); 
-                setDestFilter('TODOS'); 
-                setMaterialFilter('TODOS');
-                setStartDate(getDaysAgoStr(90));
-                setEndDate(getTodayStr());
-              }} 
-              style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid var(--border-color)', background: '#f8fafc', fontWeight: 600, color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
-            >
-              Limpiar
-            </button>
-          </div>
-        </div>
-
-        {/* KPI Cards */}
-        <div style={{ display: 'flex', gap: '16px', marginBottom: '16px' }}>
-          <div style={{ flex: 1, background: 'white', padding: '20px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.5px' }}>UNIDADES MOVIDAS (TOTAL)</span>
-              <Box size={16} color="var(--text-muted)" />
+      <main className="page-content space-y-5">
+        {/* Cabecera de la Sub-vista */}
+        <div className="bg-white rounded-lg border border-slate-200 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">{meta.title}</h2>
+                <span
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-bold text-white"
+                  style={{ background: accentColor }}
+                >
+                  {lineaNegocioLabel}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">{meta.subtitle}</p>
             </div>
-            <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--text-main)' }}>{totalUnits.toLocaleString()}</div>
-          </div>
-          <div style={{ flex: 1, background: 'white', padding: '20px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.5px' }}>MATERIAL MÁS MOVIDO</span>
-              <TrendingUp size={16} color="var(--text-muted)" />
-            </div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-main)' }}>{topMaterial.sku !== '-' ? topMaterial.sku : 'N/A'}</div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>{topMaterial.count.toLocaleString()} unidades</div>
-          </div>
-          <div style={{ flex: 1, background: 'white', padding: '20px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.5px' }}>RUTA DE MAYOR TRÁFICO</span>
-              <Route size={16} color="var(--text-muted)" />
-            </div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-main)' }}>{topRoute.route !== '-' ? topRoute.route.split('|').slice(0,2).join(' -> ') : '-'}</div><div style={{ fontSize: '0.7rem', color: 'var(--primary-main)', fontWeight: 600 }}>{topRoute.route !== '-' ? topRoute.route.split('|')[2] + ' (' + topRoute.route.split('|')[3] + ')' : ''}</div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>{topRoute.count > 0 ? (topRoute.count / totalUnits * 100).toFixed(1) : 0}% del volumen total</div>
-          </div>
-        </div>
 
-        {/* Chart */}
-        <div style={{ background: 'white', padding: '20px', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', marginBottom: '16px' }}>
-            <BarChart2 size={16} />
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.5px' }}>EVOLUCIÓN DE FLUJO VOLUMÉTRICO</span>
-          </div>
-          <div style={{ height: 300, width: '100%' }}>
-            {chartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="colorMain" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={chartColor} stopOpacity={0.3} />
-                      <stop offset="95%" stopColor={chartColor} stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <Tooltip
-                    contentStyle={{ borderRadius: '8px', border: '1px solid var(--border-color)', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}
-                    itemStyle={{ color: chartColor, fontWeight: 600 }}
-                    formatter={(value: any) => [value + ' Un.', 'Volumen']}
-                  />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} tickLine={false} axisLine={false} dy={10} />
-                  <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} tickLine={false} axisLine={false} dx={0} width={40} />
-                  <Area type="monotone" dataKey="Unidades" stroke={chartColor} strokeWidth={3} fillOpacity={1} fill="url(#colorMain)" activeDot={{ r: 6, strokeWidth: 2, stroke: 'white' }} />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                No hay datos para mostrar con los filtros seleccionados
+            {/* Controles de Cierre (visibles en vistas basadas en snapshots) */}
+            {meta.showSnapshotControls && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                  <Calendar size={14} className="text-slate-500" />
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Cierre:</span>
+                  <select
+                    value={selectedSnapshotId ? `SNAP_${selectedSnapshotId}` : selectedFecha}
+                    onChange={(e) => handleChangeDateSelector(e.target.value)}
+                    disabled={availableDates.length === 0}
+                    className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
+                  >
+                    {availableDates.length === 0 ? (
+                      <option value="">Sin cierres aún</option>
+                    ) : (
+                      <>
+                        {selectedSnapshotId && activeSnap && !activeSnap.esOficial && (
+                          <option value={`SNAP_${activeSnap.idSnapshot}`}>
+                            {formatShortDate(activeSnap.fechaCorte)} (v{activeSnap.versionDia} Histórica)
+                          </option>
+                        )}
+                        {availableDates.map((d) => (
+                          <option key={d.idSnapshot} value={d.fechaCorte}>
+                            {formatShortDate(d.fechaCorte)} (Oficial {formatDbTime(d.fechaFin) || `v${d.versionDia}`})
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={capturing}
+                  onClick={() => handleRequestSnapshot(lineaNegocio)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold transition-colors disabled:opacity-50"
+                >
+                  {capturing ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
+                  {capturing ? 'Capturando...' : 'Capturar cierre ahora'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={exporting || !activeSnap}
+                  onClick={() => handleDownloadExcel()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-white text-xs font-bold transition-opacity disabled:opacity-40"
+                  style={{ background: accentColor }}
+                >
+                  {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                  {exporting ? 'Generando...' : 'Informe Excel'}
+                </button>
               </div>
             )}
           </div>
         </div>
 
-        {/* Top Routes Matrix */}
-        <div style={{ background: 'white', padding: '20px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', marginBottom: '16px' }}>
-            <Route size={16} />
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.5px' }}>MATRIZ DE FLUJO DE MATERIALES (TOP RUTAS)</span>
-          </div>
-          
-          {topRoutes.length > 0 ? (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', fontSize: '0.7rem', textTransform: 'uppercase' }}>
-                  <th style={{ padding: '0 8px 12px', textAlign: 'left', fontWeight: 700, letterSpacing: '0.5px' }}>Origen</th>
-                  <th style={{ padding: '0 8px 12px', textAlign: 'left', fontWeight: 700, letterSpacing: '0.5px' }}>Destino</th>
-                  <th style={{ padding: '0 8px 12px', textAlign: 'center', fontWeight: 700, letterSpacing: '0.5px' }}>Cód. Op.</th>
-                  <th style={{ padding: '0 8px 12px', textAlign: 'left', fontWeight: 700, letterSpacing: '0.5px' }}>Tipo Movimiento</th>
-                  <th style={{ padding: '0 8px 12px', textAlign: 'right', fontWeight: 700, letterSpacing: '0.5px' }}>Volumen</th>
-                  <th style={{ padding: '0 8px 12px', textAlign: 'left', fontWeight: 700, letterSpacing: '0.5px' }}>Proporción (100%)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {topRoutes.slice(0, 5).map((r, i) => {
-                  const parts = r.route.split('|');
-                  const origin = parts[0] || '-';
-                  const dest = parts[1] || '-';
-                  const action = parts[2] || '-';
-                  const cod = parts[3] || 'N/A';
-                  const percentage = ((r.count / totalUnits) * 100).toFixed(1);
-                  return (
-                    <tr key={i} style={{ borderBottom: i < Math.min(topRoutes.length, 5) - 1 ? '1px solid var(--border-color)' : 'none' }}>
-                      <td style={{ padding: '12px 8px', width: '10%' }}>
-                        <span style={{ fontWeight: 600, color: 'var(--text-main)', background: '#f1f5f9', padding: '4px 10px', borderRadius: '4px' }}>{origin}</span>
-                      </td>
-                      <td style={{ padding: '12px 8px', width: '10%' }}>
-                        <span style={{ fontWeight: 600, color: 'var(--text-main)', background: '#f1f5f9', padding: '4px 10px', borderRadius: '4px' }}>{dest}</span>
-                      </td>
-                      <td style={{ padding: '12px 8px', width: '10%', textAlign: 'center' }}>
-                        <span style={{ fontWeight: 700, color: 'var(--primary-main)', background: '#eff6ff', padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', border: '1px solid #bfdbfe' }}>{cod}</span>
-                      </td>
-                      <td style={{ padding: '12px 8px', width: '20%' }}>
-                        <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-muted)' }}>{action}</span>
-                      </td>
-                      <td style={{ padding: '12px 8px', textAlign: 'right', width: '20%' }}>
-                        <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{r.count.toLocaleString()} unds</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{percentage}%</div>
-                      </td>
-                      <td style={{ padding: '12px 8px', width: '30%' }}>
-                        <div style={{ width: '100%', background: '#e2e8f0', height: '12px', borderRadius: '6px', overflow: 'hidden', border: '1px solid #cbd5e1' }}>
-                          <div style={{ width: percentage + '%', background: chartColor, height: '100%', borderRadius: '5px' }}></div>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          ) : (
-            <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-              No hay rutas registradas en el rango seleccionado
+        {/* Banner de notificación */}
+        {banner && (
+          <div
+            className={`px-4 py-3 rounded-lg border text-xs font-semibold flex items-center justify-between gap-3 ${
+              banner.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {banner.type === 'success' ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
+              <span>{banner.text}</span>
             </div>
-          )}
-        </div>
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              className="text-[11px] underline opacity-80 hover:opacity-100"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        {/* Vista dedicada según sub-ruta del menú lateral */}
+        {activeView === 'overview' && (
+          <OverviewTab
+            data={overviewData}
+            loading={loadingOverview}
+            linea={lineaNegocio}
+            trendDays={trendDays}
+            onChangeTrendDays={setTrendDays}
+            onJumpToReconciliation={handleJumpToReconciliation}
+            onJumpToOperations={() => navigate('/reportes/operacion')}
+            onOpenTrace={(almacen, material) => setTraceTarget({ almacen, material })}
+            onTriggerCapture={() => handleRequestSnapshot(lineaNegocio)}
+            capturing={capturing}
+          />
+        )}
+
+        {activeView === 'reconciliation' && (
+          <ReconciliationTab
+            linea={lineaNegocio}
+            fecha={selectedFecha || undefined}
+            idSnapshot={selectedSnapshotId}
+            initialClassification={urlClasificacion}
+            onOpenTrace={(almacen, material) => setTraceTarget({ almacen, material })}
+          />
+        )}
+
+        {activeView === 'operations' && <OperationsTab linea={lineaNegocio} />}
+
+        {activeView === 'snapshots' && (
+          <SnapshotsTab
+            linea={lineaNegocio}
+            capturing={capturing}
+            onRunSnapshot={handleRequestSnapshot}
+            onSelectSnapshot={handleSelectSnapshotFromHistory}
+            onDownloadExcel={(f, id) => handleDownloadExcel(f, id)}
+            refreshTrigger={refreshTrigger}
+          />
+        )}
       </main>
+
+      {/* Modal de Confirmación de Captura Manual */}
+      {confirmCaptureTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+          onClick={() => setConfirmCaptureTarget(null)}
+        >
+          <div
+            className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-white"
+                  style={{ background: accentColor }}
+                >
+                  <Camera size={16} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Capturar cierre manual ({confirmCaptureTarget})</h3>
+                  <p className="text-[11px] text-slate-500">{lineaNegocioLabel}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmCaptureTarget(null)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+                aria-label="Cerrar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="px-5 py-4 space-y-2.5 text-xs text-slate-600 leading-relaxed">
+              <p>
+                ¿Deseas capturar un snapshot manual de SAP (<strong className="text-slate-800">MB52</strong>) y ejecutar la conciliación diaria para <strong className="text-slate-800">{confirmCaptureTarget}</strong>?
+              </p>
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                Esto consultará SAP en vivo para los 15 almacenes de la línea y creará una nueva versión inmutable del día sin sobrescribir el historial existente.
+              </p>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCaptureTarget(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRunSnapshot}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-bold transition-opacity hover:opacity-90"
+                style={{ background: accentColor }}
+              >
+                <Camera size={13} />
+                Confirmar captura
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Panel Lateral de Trazabilidad ("¿Por qué cambió?") */}
+      <TraceDetailModal
+        isOpen={Boolean(traceTarget)}
+        onClose={() => setTraceTarget(null)}
+        linea={lineaNegocio}
+        almacen={traceTarget?.almacen || ''}
+        material={traceTarget?.material || ''}
+        fecha={selectedFecha || undefined}
+        idSnapshot={selectedSnapshotId}
+      />
     </>
   );
 };
