@@ -6,71 +6,81 @@ export interface ClassificationMeta {
   bg: string;
   text: string;
   border: string;
+  dot: string;
 }
 
 export const CLASSIFICATION_META: Record<ClasificacionConciliacion, ClassificationMeta> = {
   QUIEBRE: {
-    label: 'Quiebre de Stock',
+    label: 'Quiebre de stock',
     shortLabel: 'Quiebre',
     bg: '#fef2f2',
-    text: '#b91c1c',
-    border: '#fecaca'
+    text: '#991b1b',
+    border: '#fecaca',
+    dot: '#dc2626'
   },
   FALTANTE_NO_EXPLICADO: {
-    label: 'Faltante No Explicado',
+    label: 'Faltante no explicado',
     shortLabel: 'Faltante',
     bg: '#fff1f2',
-    text: '#be123c',
-    border: '#fecdd3'
+    text: '#9f1239',
+    border: '#fecdd3',
+    dot: '#e11d48'
   },
   DESFASE_PENDIENTE_SAP: {
-    label: 'Desfase Pendiente SAP',
+    label: 'Desfase pendiente SAP',
     shortLabel: 'Pend. SAP',
     bg: '#fffbeb',
-    text: '#b45309',
-    border: '#fde68a'
+    text: '#92400e',
+    border: '#fde68a',
+    dot: '#d97706'
   },
   SOBRANTE_NO_EXPLICADO: {
-    label: 'Sobrante No Explicado',
+    label: 'Sobrante no explicado',
     shortLabel: 'Sobrante',
-    bg: '#faf5ff',
-    text: '#7e22ce',
-    border: '#e9d5ff'
+    bg: '#f5f3ff',
+    text: '#6d28d9',
+    border: '#ddd6fe',
+    dot: '#7c3aed'
   },
   RIESGO_QUIEBRE: {
-    label: 'Riesgo de Quiebre',
-    shortLabel: 'Riesgo Quiebre',
+    label: 'Riesgo de quiebre',
+    shortLabel: 'Riesgo quiebre',
     bg: '#fff7ed',
-    text: '#c2410c',
-    border: '#fed7aa'
+    text: '#9a3412',
+    border: '#fed7aa',
+    dot: '#ea580c'
   },
   AUMENTO_ATIPICO: {
-    label: 'Aumento Atípico',
-    shortLabel: 'Aum. Atípico',
+    label: 'Aumento atípico',
+    shortLabel: 'Aum. atípico',
     bg: '#eff6ff',
-    text: '#1d4ed8',
-    border: '#bfdbfe'
+    text: '#1e40af',
+    border: '#bfdbfe',
+    dot: '#2563eb'
   },
   VARIACION_EXPLICADA: {
-    label: 'Variación Explicada',
+    label: 'Variación explicada',
     shortLabel: 'Cuadrado',
     bg: '#ecfdf5',
-    text: '#047857',
-    border: '#a7f3d0'
+    text: '#065f46',
+    border: '#a7f3d0',
+    dot: '#059669'
   },
   LINEA_BASE: {
-    label: 'Línea Base',
-    shortLabel: 'Línea Base',
+    label: 'Línea base',
+    shortLabel: 'Línea base',
     bg: '#f1f5f9',
     text: '#334155',
-    border: '#cbd5e1'
+    border: '#cbd5e1',
+    dot: '#64748b'
   },
   SIN_CAMBIOS: {
-    label: 'Sin Cambios',
-    shortLabel: 'Sin Cambios',
+    label: 'Sin cambios',
+    shortLabel: 'Sin cambios',
     bg: '#f8fafc',
-    text: '#64748b',
-    border: '#e2e8f0'
+    text: '#475569',
+    border: '#e2e8f0',
+    dot: '#94a3b8'
   }
 };
 

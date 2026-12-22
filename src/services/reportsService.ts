@@ -13,6 +13,31 @@ export type ClasificacionConciliacion =
   | 'VARIACION_EXPLICADA'
   | 'SIN_CAMBIOS';
 
+export type EstadoGestionConciliacion = 'PENDIENTE' | 'JUSTIFICADO';
+
+export type MotivoJustificacion =
+  | 'MOVIMIENTO_DIRECTO_SAP'
+  | 'REGULARIZACION_CALIDAD_ISP'
+  | 'DESFASE_CORTE_HORARIO'
+  | 'AJUSTE_CONTABLE_CENTRAL'
+  | 'OTRO';
+
+export const MOTIVOS_JUSTIFICACION: Array<{ value: MotivoJustificacion; label: string }> = [
+  { value: 'MOVIMIENTO_DIRECTO_SAP', label: 'Movimiento directo en SAP' },
+  { value: 'REGULARIZACION_CALIDAD_ISP', label: 'Regularización Calidad / ISP' },
+  { value: 'DESFASE_CORTE_HORARIO', label: 'Desfase de corte horario' },
+  { value: 'AJUSTE_CONTABLE_CENTRAL', label: 'Ajuste contable / central' },
+  { value: 'OTRO', label: 'Otro motivo' }
+];
+
+export const MOTIVOS_JUSTIFICACION_MAP: Record<MotivoJustificacion, string> = {
+  MOVIMIENTO_DIRECTO_SAP: 'Movimiento directo en SAP',
+  REGULARIZACION_CALIDAD_ISP: 'Regularización Calidad / ISP',
+  DESFASE_CORTE_HORARIO: 'Desfase de corte horario',
+  AJUSTE_CONTABLE_CENTRAL: 'Ajuste contable / central',
+  OTRO: 'Otro motivo'
+};
+
 export interface SnapshotHeader {
   idSnapshot: number;
   fechaCorte: string;
@@ -36,6 +61,14 @@ export interface SnapshotHeader {
   usuarioEjecucion: string;
   observaciones: string | null;
   duracionSegundos?: number;
+  movimientos?: {
+    entradas: number;
+    salidas: number;
+    ajustesNetos: number;
+    ajustesBrutos: number;
+    movimientosInternos: number;
+    materialesConMovimiento: number;
+  };
 }
 
 export interface AvailableDateOption {
@@ -65,6 +98,7 @@ export interface OverviewResponse {
     desfasesPendientesSapCount: number;
     desfasesUnidadesNetas: number;
     desfasesImpactoCLP: number;
+    justificadosCount?: number;
     quiebresCount: number;
     riesgoQuiebreCount: number;
     aumentosAtipicosCount: number;
@@ -136,18 +170,31 @@ export interface ReconciliationRow {
   docsPendientesSap: number;
   clasificacion: ClasificacionConciliacion;
   motivoResumen: string;
+  estadoGestion?: 'JUSTIFICADO' | null;
+  motivoGestion?: MotivoJustificacion | null;
+  documentoSapRespaldo?: string | null;
+  comentarioAuditor?: string | null;
+  usuarioAuditor?: string | null;
+  fechaGestion?: string | null;
 }
 
 export interface ReconciliationResponse {
   tablesReady: boolean;
   snapshot: SnapshotHeader | null;
   countsByClassification: Record<string, number>;
+  countsByGestion?: {
+    pendientesAlerta: number;
+    justificados: number;
+  };
   totals: {
     totalRegistros: number;
     totalStockAyer: number;
     totalInbound: number;
     totalOutbound: number;
     totalAjustes: number;
+    totalAjustesBrutos?: number;
+    totalMovimientosInternos?: number;
+    materialesConMovimiento?: number;
     totalStockEsperado: number;
     totalStockHoy: number;
     totalDesfaseUnidades: number;
@@ -395,6 +442,7 @@ export const reportsService = {
     idSnapshot?: number;
     almacen?: string;
     clasificacion?: string;
+    estadoGestion?: 'TODOS' | 'PENDIENTE' | 'JUSTIFICADO';
     soloDesfases?: boolean;
     search?: string;
     page?: number;
@@ -405,11 +453,35 @@ export const reportsService = {
     if (params.idSnapshot) qs.set('idSnapshot', String(params.idSnapshot));
     if (params.almacen && params.almacen !== 'TODOS') qs.set('almacen', params.almacen);
     if (params.clasificacion && params.clasificacion !== 'TODOS') qs.set('clasificacion', params.clasificacion);
+    if (params.estadoGestion && params.estadoGestion !== 'TODOS') qs.set('estadoGestion', params.estadoGestion);
     if (params.soloDesfases) qs.set('soloDesfases', 'true');
     if (params.search && params.search.trim()) qs.set('search', params.search.trim());
     if (params.page) qs.set('page', String(params.page));
     if (params.limit) qs.set('limit', String(params.limit));
     return apiJson<ReconciliationResponse>(`${BASE}/reconciliation?${qs.toString()}`);
+  },
+
+  saveJustification(params: {
+    idConciliacion: number;
+    linea: LineaNegocio;
+    estadoGestion: EstadoGestionConciliacion;
+    motivoGestion?: MotivoJustificacion | null;
+    documentoSapRespaldo?: string | null;
+    comentarioAuditor?: string | null;
+  }): Promise<ReconciliationRow> {
+    return apiJson<ReconciliationRow>(
+      `${BASE}/reconciliation/${params.idConciliacion}/justification?linea=${encodeURIComponent(params.linea)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          linea: params.linea,
+          estadoGestion: params.estadoGestion,
+          motivoGestion: params.motivoGestion ?? null,
+          documentoSapRespaldo: params.documentoSapRespaldo ?? null,
+          comentarioAuditor: params.comentarioAuditor ?? null
+        })
+      }
+    );
   },
 
   getTrace(params: {

@@ -1,11 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDownToLine,
   Truck,
   SlidersHorizontal,
   Activity,
   Route as RouteIcon,
-  BarChart2
+  BarChart2,
+  CheckCircle2,
+  AlertTriangle,
+  AlertOctagon,
+  Clock,
+  Calendar
 } from 'lucide-react';
 import {
   AreaChart,
@@ -19,6 +24,7 @@ import {
 import { LineaNegocio, OperationsResponse, reportsService } from '../../services/reportsService';
 import { CustomDatePicker } from '../common/CustomDatePicker';
 import { formatQty, formatShortDate } from './reportBadges';
+import { ReportErrorBanner, ReportSectionHeader } from './ReportPrimitives';
 
 interface OperationsTabProps {
   linea: LineaNegocio;
@@ -36,12 +42,38 @@ const getDaysAgoStr = (days: number) => {
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
-  TRASPASOS: 'Traspasos / Cambios de Estado',
-  MERMAS: 'Mermas y Desguace',
-  CONTEOS: 'Conteos Cíclicos (711/712)',
+  TRASPASOS: 'Traspasos / Cambios de estado',
+  MERMAS: 'Mermas y desguace',
+  CONTEOS: 'Conteos cíclicos (711/712)',
   MUESTRAS: 'Muestras / Calidad',
-  INGRESOS_ESPECIALES: 'Ingresos / Ajustes Especiales'
+  INGRESOS_ESPECIALES: 'Ingresos / Ajustes especiales'
 };
+
+function getRateHealth(pct: number): {
+  badgeClass: string;
+  barColor: string;
+  icon: React.ReactNode;
+} {
+  if (pct >= 95) {
+    return {
+      badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+      barColor: '#059669',
+      icon: <CheckCircle2 size={12} aria-hidden="true" />
+    };
+  }
+  if (pct >= 80) {
+    return {
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+      barColor: '#d97706',
+      icon: <AlertTriangle size={12} aria-hidden="true" />
+    };
+  }
+  return {
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
+    barColor: '#e11d48',
+    icon: <AlertOctagon size={12} aria-hidden="true" />
+  };
+}
 
 export const OperationsTab: React.FC<OperationsTabProps> = ({ linea }) => {
   const [presetDays, setPresetDays] = useState<number | null>(30);
@@ -52,7 +84,7 @@ export const OperationsTab: React.FC<OperationsTabProps> = ({ linea }) => {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<OperationsResponse | null>(null);
 
-  const accentColor = linea === 'INT' ? '#059669' : '#2563eb';
+  const chartAccent = linea === 'INT' ? '#047857' : '#1d4ed8';
 
   const applyPreset = (days: number) => {
     setPresetDays(days);
@@ -60,417 +92,693 @@ export const OperationsTab: React.FC<OperationsTabProps> = ({ linea }) => {
     setStartDate(getDaysAgoStr(days - 1));
   };
 
-  useEffect(() => {
+  const loadOperations = useCallback(async () => {
     if (!startDate || !endDate) return;
-    let cancelled = false;
-    const load = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await reportsService.getOperations({ linea, startDate, endDate });
-        if (!cancelled) setData(res);
-      } catch (e: any) {
-        if (!cancelled) setError(e?.message || 'Error al cargar el consolidado operativo.');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    load();
-    return () => {
-      cancelled = true;
-    };
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await reportsService.getOperations({ linea, startDate, endDate });
+      setData(res);
+    } catch (e: any) {
+      setError(e?.message || 'Error al cargar el consolidado operativo.');
+    } finally {
+      setLoading(false);
+    }
   }, [linea, startDate, endDate]);
 
+  useEffect(() => {
+    loadOperations();
+  }, [loadOperations]);
+
+  const inboundHealth = getRateHealth(data?.inbound.tasaSincronizacionPct ?? 100);
+  const outboundHealth = getRateHealth(data?.outbound.cumplimientoPickingPct ?? 100);
+  const inboundPendingOrErr = data
+    ? data.inbound.recepcionesPendientes + data.inbound.recepcionesError
+    : 0;
+  const hasInventoryActivity = Boolean(
+    data &&
+      (data.inventario.categorias.length > 0 ||
+        data.inventario.flujoDiario.length > 0 ||
+        data.inventario.topRutas.length > 0)
+  );
+
+  const hasAlerts = Boolean(
+    data &&
+      (data.outbound.atrasadasCompromiso > 0 ||
+        inboundPendingOrErr > 0 ||
+        data.saludSap.colaActual.totalPendientesOErrores > 0)
+  );
+
   return (
-    <div className="space-y-5">
-      {/* Selector de rango de fechas */}
-      <div className="bg-white p-4 rounded-lg border border-slate-200 flex flex-wrap items-end gap-4">
-        <div>
-          <div className="text-[10px] font-bold uppercase text-slate-500 mb-1.5">Rango Rápido</div>
-          <div className="flex gap-1.5">
-            {[7, 30, 90].map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => applyPreset(d)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                  presetDays === d
-                    ? 'text-white border-transparent'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                }`}
-                style={presetDays === d ? { background: accentColor } : undefined}
-              >
-                Últimos {d} días
-              </button>
-            ))}
+    <div className="space-y-4">
+      {/* Barra de periodo + veredicto operativo en vivo */}
+      <section className="rpt-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">Periodo</span>
+            <div
+              role="group"
+              aria-label="Seleccionar rango rápido de fechas"
+              className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/90"
+            >
+              {[7, 30, 90].map((d) => {
+                const active = presetDays === d;
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => applyPreset(d)}
+                    className={`px-2.5 h-7 rounded-md text-xs font-semibold cursor-pointer transition-all rpt-focus whitespace-nowrap ${
+                      active
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {d} días
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-medium text-slate-500">Desde</span>
+              <div className="w-36">
+                <CustomDatePicker
+                  value={startDate}
+                  onChange={(val) => {
+                    setPresetDays(null);
+                    setStartDate(val);
+                  }}
+                  maxDate={endDate}
+                />
+              </div>
+            </div>
+            <span className="text-slate-400 text-xs" aria-hidden="true">→</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-medium text-slate-500">Hasta</span>
+              <div className="w-36">
+                <CustomDatePicker
+                  value={endDate}
+                  onChange={(val) => {
+                    setPresetDays(null);
+                    setEndDate(val);
+                  }}
+                  minDate={startDate}
+                />
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="w-44">
-          <CustomDatePicker
-            label="FECHA DESDE"
-            value={startDate}
-            onChange={(val) => {
-              setPresetDays(null);
-              setStartDate(val);
-            }}
-            maxDate={endDate}
-          />
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {data ? (
+            hasAlerts ? (
+              <>
+                {data.outbound.atrasadasCompromiso > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 text-rose-800 border border-rose-200 font-semibold rpt-num">
+                    <Clock size={12} aria-hidden="true" />
+                    {data.outbound.atrasadasCompromiso.toLocaleString('es-CL')} entregas atrasadas
+                  </span>
+                )}
+                {inboundPendingOrErr > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 text-rose-800 border border-rose-200 font-semibold rpt-num">
+                    <AlertOctagon size={12} aria-hidden="true" />
+                    {inboundPendingOrErr} entrada(s) con error SAP
+                  </span>
+                )}
+                {data.saludSap.colaActual.totalPendientesOErrores > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold rpt-num">
+                    <AlertTriangle size={12} aria-hidden="true" />
+                    {data.saludSap.colaActual.totalPendientesOErrores} docs en cola SAP
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                <CheckCircle2 size={12} aria-hidden="true" />
+                Operación estable sin atrasos ni errores SAP
+              </span>
+            )
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-slate-500 rpt-num text-xs">
+              <Calendar size={12} aria-hidden="true" />
+              {formatShortDate(startDate)} → {formatShortDate(endDate)}
+            </span>
+          )}
         </div>
+      </section>
 
-        <div className="w-44">
-          <CustomDatePicker
-            label="FECHA HASTA"
-            value={endDate}
-            onChange={(val) => {
-              setPresetDays(null);
-              setEndDate(val);
-            }}
-            minDate={startDate}
-          />
-        </div>
-      </div>
-
-      {error && (
-        <div className="p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</div>
-      )}
+      {error && <ReportErrorBanner message={error} onRetry={loadOperations} />}
 
       {loading && !data && (
-        <div className="bg-white rounded-lg border border-slate-200 p-12 text-center text-slate-400 text-sm">
-          Cargando métricas operativas...
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-busy="true" aria-label="Cargando métricas operativas">
+          <div className="rpt-card p-5 space-y-3">
+            <div className="rpt-skeleton h-4 w-48" />
+            <div className="rpt-skeleton h-28 w-full" />
+            <div className="rpt-skeleton h-24 w-full" />
+          </div>
+          <div className="rpt-card p-5 space-y-3">
+            <div className="rpt-skeleton h-4 w-48" />
+            <div className="rpt-skeleton h-28 w-full" />
+            <div className="rpt-skeleton h-24 w-full" />
+          </div>
         </div>
       )}
 
       {data && (
         <>
-          {/* Bloques 1 y 2: Inbound & Outbound */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* BLOQUE 1: INBOUND */}
-            <div className="bg-white rounded-lg border border-slate-200 p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <ArrowDownToLine size={16} style={{ color: accentColor }} />
-                  <h4 className="text-xs font-bold uppercase text-slate-800 tracking-wider">1. Operación Inbound</h4>
-                </div>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  Sync SAP: {data.inbound.tasaSincronizacionPct}%
-                </span>
-              </div>
+          {/* Entradas (Inbound) | Salidas (Outbound) — sin métricas repetidas */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="rpt-card overflow-hidden flex flex-col">
+              <ReportSectionHeader
+                title="Entradas a bodega (Inbound)"
+                description="Preavisos, recepciones físicas e integración con SAP."
+                icon={<ArrowDownToLine size={15} />}
+                rightSlot={
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border rpt-num ${inboundHealth.badgeClass}`}
+                  >
+                    {inboundHealth.icon}
+                    Sync SAP {data.inbound.tasaSincronizacionPct}%
+                  </span>
+                }
+              />
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <div className="text-[10px] font-bold text-slate-500 uppercase">Preavisos</div>
-                  <div className="text-lg font-extrabold text-slate-900">{data.inbound.totalPreavisos.toLocaleString('es-CL')}</div>
-                </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <div className="text-[10px] font-bold text-slate-500 uppercase">Recepciones</div>
-                  <div className="text-lg font-extrabold text-slate-900">{data.inbound.totalRecepciones.toLocaleString('es-CL')}</div>
-                  <div className="text-[10px] text-emerald-700">{data.inbound.recepcionesProcesadas} proc. SAP</div>
-                </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <div className="text-[10px] font-bold text-slate-500 uppercase">Unid. Recibidas</div>
-                  <div className="text-lg font-extrabold text-slate-900">{formatQty(data.inbound.totalUnidadesRecibidas)}</div>
-                  <div className="text-[10px] text-slate-500">Dañadas: {formatQty(data.inbound.totalUnidadesDanadas)}</div>
-                </div>
-                <div className="p-3 rounded-lg bg-rose-50/60 border border-rose-100">
-                  <div className="text-[10px] font-bold text-rose-700 uppercase">Pend. / Error</div>
-                  <div className="text-lg font-extrabold text-rose-700">
-                    {(data.inbound.recepcionesPendientes + data.inbound.recepcionesError).toLocaleString('es-CL')}
+              <div className="p-4 space-y-4 flex-1">
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="text-slate-600">Recepciones sincronizadas con SAP</span>
+                    <span className="rpt-num font-semibold text-slate-900">
+                      {data.inbound.recepcionesProcesadas} de {data.inbound.totalRecepciones} ({data.inbound.tasaSincronizacionPct}%)
+                    </span>
                   </div>
-                  <div className="text-[10px] text-rose-600">{data.inbound.recepcionesError} con error</div>
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-500 mb-2">Top Proveedores (por unidades)</div>
-                {data.inbound.topProveedores.length > 0 ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="text-[10px] uppercase text-slate-400 border-b border-slate-100">
-                          <th className="py-1.5 text-left">RUT Proveedor</th>
-                          <th className="py-1.5 text-right">Recepciones</th>
-                          <th className="py-1.5 text-right">Unidades</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.inbound.topProveedores.map((p) => (
-                          <tr key={p.rutProveedor} className="border-b border-slate-50">
-                            <td className="py-1.5 font-semibold text-slate-800">{p.rutProveedor}</td>
-                            <td className="py-1.5 text-right text-slate-600">{p.recepciones}</td>
-                            <td className="py-1.5 text-right font-bold text-slate-900">{formatQty(p.unidadesRecibidas)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="text-xs text-slate-400 py-3">Sin recepciones en el rango seleccionado.</div>
-                )}
-              </div>
-            </div>
-
-            {/* BLOQUE 2: OUTBOUND */}
-            <div className="bg-white rounded-lg border border-slate-200 p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <Truck size={16} style={{ color: accentColor }} />
-                  <h4 className="text-xs font-bold uppercase text-slate-800 tracking-wider">2. Operación Outbound</h4>
-                </div>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  Cumplimiento Picking: {data.outbound.cumplimientoPickingPct}%
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <div className="text-[10px] font-bold text-slate-500 uppercase">En Picking</div>
-                  <div className="text-lg font-extrabold text-slate-900">{data.outbound.pendientesPicking}</div>
-                  <div className="text-[10px] text-amber-700">{data.outbound.urgentesPendientes} urgentes</div>
-                </div>
-                <div className="p-3 rounded-lg bg-rose-50/60 border border-rose-100">
-                  <div className="text-[10px] font-bold text-rose-700 uppercase">Atrasadas</div>
-                  <div className="text-lg font-extrabold text-rose-700">{data.outbound.atrasadasCompromiso}</div>
-                  <div className="text-[10px] text-rose-600">Sobre compromiso</div>
-                </div>
-                <div className="p-3 rounded-lg bg-emerald-50/60 border border-emerald-100">
-                  <div className="text-[10px] font-bold text-emerald-700 uppercase">Despachadas</div>
-                  <div className="text-lg font-extrabold text-emerald-800">{data.outbound.despachadasRango}</div>
-                  <div className="text-[10px] text-emerald-700">En rango</div>
-                </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                  <div className="text-[10px] font-bold text-slate-500 uppercase">Unid. Desp.</div>
-                  <div className="text-lg font-extrabold text-slate-900">{formatQty(data.outbound.unidadesDespachadasRango)}</div>
-                  <div className="text-[10px] text-slate-500">Confirm.: {data.outbound.pickingConfirmado}</div>
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-500 mb-2">Top Destinatarios Despachados</div>
-                {data.outbound.topDestinatarios.length > 0 ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="text-[10px] uppercase text-slate-400 border-b border-slate-100">
-                          <th className="py-1.5 text-left">Destinatario</th>
-                          <th className="py-1.5 text-right">Entregas</th>
-                          <th className="py-1.5 text-right">Unidades</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.outbound.topDestinatarios.map((d) => (
-                          <tr key={d.destinatario} className="border-b border-slate-50">
-                            <td className="py-1.5 font-semibold text-slate-800 max-w-[220px] truncate">{d.destinatario}</td>
-                            <td className="py-1.5 text-right text-slate-600">{d.entregas}</td>
-                            <td className="py-1.5 text-right font-bold text-slate-900">{formatQty(d.unidadesDespachadas)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="text-xs text-slate-400 py-3">Sin entregas despachadas en el rango seleccionado.</div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* BLOQUE 3: INVENTARIO Y MERMAS */}
-          <div className="bg-white rounded-lg border border-slate-200 p-5 space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal size={16} style={{ color: accentColor }} />
-                <h4 className="text-xs font-bold uppercase text-slate-800 tracking-wider">
-                  3. Inventario, Mermas y Flujo de Rutas
-                </h4>
-              </div>
-              <span className="text-xs font-bold text-slate-700">
-                Total movido: <strong>{formatQty(data.inventario.totalUnidadesMovidas)} UN</strong>
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              {/* Categorías */}
-              <div className="space-y-2">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Resumen por Categoría</div>
-                {data.inventario.categorias.length > 0 ? (
-                  data.inventario.categorias.map((c) => (
+                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                     <div
-                      key={c.categoria}
-                      className="p-3 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between"
-                    >
-                      <div>
-                        <div className="text-xs font-bold text-slate-800">
-                          {CATEGORY_LABELS[c.categoria] || c.categoria}
-                        </div>
-                        <div className="text-[10px] text-slate-500">
-                          {c.documentos} docs · {c.lineas} líneas
-                        </div>
-                      </div>
-                      <div className="text-sm font-extrabold text-slate-900">{formatQty(c.unidades)}</div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-xs text-slate-400 py-4">Sin ajustes registrados en el rango.</div>
-                )}
-              </div>
-
-              {/* Evolución volumétrica */}
-              <div className="lg:col-span-2">
-                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-slate-500 mb-2">
-                  <BarChart2 size={13} />
-                  Evolución Diaria de Movimientos de Inventario
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, data.inbound.tasaSincronizacionPct))}%`,
+                        backgroundColor: inboundHealth.barColor
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="h-56 w-full">
-                  {data.inventario.flujoDiario.length > 0 ? (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart
-                        data={data.inventario.flujoDiario.map((x) => ({
-                          ...x,
-                          label: formatShortDate(x.fecha).slice(0, 5)
-                        }))}
-                        margin={{ top: 5, right: 10, left: 0, bottom: 0 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                        <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} />
-                        <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} width={45} />
-                        <Tooltip
-                          formatter={(v: any) => [`${formatQty(Number(v))} UN`, 'Volumen']}
-                          contentStyle={{ borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="unidades"
-                          stroke={accentColor}
-                          strokeWidth={2.5}
-                          fill={accentColor}
-                          fillOpacity={0.18}
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="px-3.5 py-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">Preavisos</div>
+                    <div className="text-xl font-bold text-slate-900 rpt-num mt-1">
+                      {data.inbound.totalPreavisos.toLocaleString('es-CL')}
+                    </div>
+                  </div>
+                  <div className="px-3.5 py-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">Recepciones</div>
+                    <div className="text-xl font-bold text-slate-900 rpt-num mt-1">
+                      {data.inbound.totalRecepciones.toLocaleString('es-CL')}
+                    </div>
+                    <div className="text-[11px] text-emerald-700 font-medium mt-0.5 rpt-num">
+                      {data.inbound.recepcionesProcesadas} ok SAP
+                    </div>
+                  </div>
+                  <div className="px-3.5 py-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">Unid. recibidas</div>
+                    <div className="text-xl font-bold text-slate-900 rpt-num mt-1">
+                      {formatQty(data.inbound.totalUnidadesRecibidas)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 rpt-num">
+                      Dañadas: {formatQty(data.inbound.totalUnidadesDanadas)}
+                    </div>
+                  </div>
+                  <div
+                    className={`px-3.5 py-3 rounded-lg border ${
+                      inboundPendingOrErr > 0
+                        ? 'bg-rose-50/80 border-rose-200'
+                        : 'bg-emerald-50/70 border-emerald-200'
+                    }`}
+                  >
+                    <div
+                      className={`text-[11px] font-semibold ${
+                        inboundPendingOrErr > 0 ? 'text-rose-800' : 'text-emerald-800'
+                      }`}
+                    >
+                      Pend. / Error
+                    </div>
+                    <div
+                      className={`text-xl font-bold rpt-num mt-1 ${
+                        inboundPendingOrErr > 0 ? 'text-rose-700' : 'text-emerald-800'
+                      }`}
+                    >
+                      {inboundPendingOrErr.toLocaleString('es-CL')}
+                    </div>
+                    <div
+                      className={`text-[11px] mt-0.5 rpt-num ${
+                        inboundPendingOrErr > 0 ? 'text-rose-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {data.inbound.recepcionesError} con error
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-700 mb-2">Principales proveedores recibidos</h3>
+                  {data.inbound.topProveedores.length > 0 ? (
+                    <div className="overflow-x-auto border border-slate-200/80 rounded-lg">
+                      <table className="rpt-table text-xs">
+                        <thead>
+                          <tr>
+                            <th className="py-2 px-3 text-left">RUT proveedor</th>
+                            <th className="py-2 px-3 text-right">Recepciones</th>
+                            <th className="py-2 px-3 text-right">Unidades</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.inbound.topProveedores.map((p) => (
+                            <tr key={p.rutProveedor} className="hover:bg-slate-50">
+                              <td className="py-2 px-3 rpt-mono font-semibold text-slate-900">{p.rutProveedor}</td>
+                              <td className="py-2 px-3 text-right rpt-num text-slate-600">{p.recepciones}</td>
+                              <td className="py-2 px-3 text-right rpt-num font-semibold text-slate-900">
+                                {formatQty(p.unidadesRecibidas)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   ) : (
-                    <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                      Sin movimientos en el rango seleccionado.
+                    <div className="px-3 py-3 rounded-lg bg-slate-50 border border-slate-200/70 text-xs text-slate-500">
+                      Sin recepciones registradas en el rango seleccionado.
                     </div>
                   )}
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* Matriz Top Rutas */}
-            <div>
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-slate-500 mb-2">
-                <RouteIcon size={13} />
-                Matriz de Flujo de Materiales (Top Rutas — calculado en servidor)
-              </div>
-              {data.inventario.topRutas.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-200">
-                        <th className="py-2 px-3 text-left">Origen</th>
-                        <th className="py-2 px-3 text-left">Destino</th>
-                        <th className="py-2 px-3 text-center">Cód. Mov.</th>
-                        <th className="py-2 px-3 text-right">Movs.</th>
-                        <th className="py-2 px-3 text-right">Volumen</th>
-                        <th className="py-2 px-3 text-left">Proporción</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.inventario.topRutas.map((r, i) => (
-                        <tr key={`${r.almacenOrigen}-${r.almacenDestino}-${r.tipoMovimiento}-${i}`} className="border-b border-slate-100">
-                          <td className="py-2 px-3 font-bold text-slate-800">{r.almacenOrigen}</td>
-                          <td className="py-2 px-3 font-bold text-slate-800">{r.almacenDestino}</td>
-                          <td className="py-2 px-3 text-center">
-                            <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[10px]">
-                              {r.tipoMovimiento}
-                            </span>
-                          </td>
-                          <td className="py-2 px-3 text-right text-slate-600">{r.movimientos}</td>
-                          <td className="py-2 px-3 text-right font-bold text-slate-900">
-                            {formatQty(r.unidades)} <span className="text-[10px] font-normal text-slate-500">({r.porcentaje}%)</span>
-                          </td>
-                          <td className="py-2 px-3 w-48">
-                            <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
-                              <div
-                                className="h-full rounded-full"
-                                style={{ width: `${Math.min(100, r.porcentaje)}%`, background: accentColor }}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+            <section className="rpt-card overflow-hidden flex flex-col">
+              <ReportSectionHeader
+                title="Salidas de bodega (Outbound)"
+                description="Entregas en picking, atrasos sobre compromiso y despachos realizados."
+                icon={<Truck size={15} />}
+                rightSlot={
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border rpt-num ${outboundHealth.badgeClass}`}
+                  >
+                    {outboundHealth.icon}
+                    Picking {data.outbound.cumplimientoPickingPct}%
+                  </span>
+                }
+              />
+
+              <div className="p-4 space-y-4 flex-1">
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="text-slate-600">Cumplimiento de unidades pickeadas</span>
+                    <span className="rpt-num font-semibold text-slate-900">
+                      {formatQty(data.outbound.unidadesPickeadasRango)} de {formatQty(data.outbound.unidadesSolicitadasRango)} UN ({data.outbound.cumplimientoPickingPct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, data.outbound.cumplimientoPickingPct))}%`,
+                        backgroundColor: outboundHealth.barColor
+                      }}
+                    />
+                  </div>
                 </div>
-              ) : (
-                <div className="text-xs text-slate-400 py-3">Sin rutas registradas en el rango seleccionado.</div>
-              )}
-            </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="px-3.5 py-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">En picking</div>
+                    <div className="text-xl font-bold text-slate-900 rpt-num mt-1">
+                      {data.outbound.pendientesPicking}
+                    </div>
+                    <div className="text-[11px] text-amber-700 font-medium mt-0.5 rpt-num">
+                      {data.outbound.urgentesPendientes} urgentes
+                    </div>
+                  </div>
+                  <div
+                    className={`px-3.5 py-3 rounded-lg border ${
+                      data.outbound.atrasadasCompromiso > 0
+                        ? 'bg-rose-50/80 border-rose-200'
+                        : 'bg-emerald-50/70 border-emerald-200'
+                    }`}
+                  >
+                    <div
+                      className={`text-[11px] font-semibold ${
+                        data.outbound.atrasadasCompromiso > 0 ? 'text-rose-800' : 'text-emerald-800'
+                      }`}
+                    >
+                      Atrasadas
+                    </div>
+                    <div
+                      className={`text-xl font-bold rpt-num mt-1 ${
+                        data.outbound.atrasadasCompromiso > 0 ? 'text-rose-700' : 'text-emerald-800'
+                      }`}
+                    >
+                      {data.outbound.atrasadasCompromiso}
+                    </div>
+                    <div
+                      className={`text-[11px] mt-0.5 ${
+                        data.outbound.atrasadasCompromiso > 0 ? 'text-rose-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      Sobre compromiso
+                    </div>
+                  </div>
+                  <div className="px-3.5 py-3 rounded-lg bg-emerald-50/70 border border-emerald-200">
+                    <div className="text-[11px] font-semibold text-emerald-800">Despachadas</div>
+                    <div className="text-xl font-bold text-emerald-800 rpt-num mt-1">
+                      {data.outbound.despachadasRango}
+                    </div>
+                    <div className="text-[11px] text-emerald-700 mt-0.5">En el periodo</div>
+                  </div>
+                  <div className="px-3.5 py-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">Unid. despachadas</div>
+                    <div className="text-xl font-bold text-slate-900 rpt-num mt-1">
+                      {formatQty(data.outbound.unidadesDespachadasRango)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 rpt-num">
+                      Confirmadas: {data.outbound.pickingConfirmado}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-700 mb-2">Principales destinatarios despachados</h3>
+                  {data.outbound.topDestinatarios.length > 0 ? (
+                    <div className="overflow-x-auto border border-slate-200/80 rounded-lg">
+                      <table className="rpt-table text-xs">
+                        <thead>
+                          <tr>
+                            <th className="py-2 px-3 text-left">Destinatario</th>
+                            <th className="py-2 px-3 text-right">Entregas</th>
+                            <th className="py-2 px-3 text-right">Unidades</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.outbound.topDestinatarios.map((d) => (
+                            <tr key={d.destinatario} className="hover:bg-slate-50">
+                              <td
+                                className="py-2 px-3 font-medium text-slate-900 max-w-[260px] truncate"
+                                title={d.destinatario}
+                              >
+                                {d.destinatario}
+                              </td>
+                              <td className="py-2 px-3 text-right rpt-num text-slate-600">{d.entregas}</td>
+                              <td className="py-2 px-3 text-right rpt-num font-semibold text-slate-900">
+                                {formatQty(d.unidadesDespachadas)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="px-3 py-3 rounded-lg bg-slate-50 border border-slate-200/70 text-xs text-slate-500">
+                      Sin entregas despachadas en el rango seleccionado.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
           </div>
 
-          {/* BLOQUE 4: SALUD SAP */}
-          <div className="bg-white rounded-lg border border-slate-200 p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <Activity size={16} style={{ color: accentColor }} />
-                <h4 className="text-xs font-bold uppercase text-slate-800 tracking-wider">
-                  4. Salud de Sincronización SAP
-                </h4>
-              </div>
-              <span className="text-xs text-slate-600">
-                Cola actual pendiente/error: <strong>{data.saludSap.colaActual.totalPendientesOErrores}</strong> docs
-              </span>
-            </div>
+          {/* Fila inferior 12 columnas: Movimientos internos (7) + Integración SAP (5) */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+            <section className="rpt-card overflow-hidden xl:col-span-7">
+              <ReportSectionHeader
+                title="Movimientos internos (traspasos, mermas y conteos)"
+                description="Actividad interna entre almacenes, categorías y rutas con mayor volumen."
+                icon={<SlidersHorizontal size={15} />}
+                rightSlot={
+                  <span className="text-xs font-medium text-slate-600 rpt-num">
+                    Total movido: <strong className="font-semibold text-slate-900">{formatQty(data.inventario.totalUnidadesMovidas)} UN</strong>
+                  </span>
+                }
+              />
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex justify-between items-center">
-                <span className="text-xs font-semibold text-slate-600">Inbound pendiente/error</span>
-                <span className="text-base font-extrabold text-slate-900">{data.saludSap.colaActual.inboundPendientes}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex justify-between items-center">
-                <span className="text-xs font-semibold text-slate-600">Outbound PGI pendiente/error</span>
-                <span className="text-base font-extrabold text-slate-900">{data.saludSap.colaActual.outboundPendientes}</span>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex justify-between items-center">
-                <span className="text-xs font-semibold text-slate-600">Ajustes pendientes/error</span>
-                <span className="text-base font-extrabold text-slate-900">{data.saludSap.colaActual.ajustesPendientes}</span>
-              </div>
-            </div>
+              <div className="p-4 space-y-4">
+                {!hasInventoryActivity ? (
+                  <div className="px-4 py-6 rounded-xl bg-slate-50 border border-slate-200/80 text-center">
+                    <p className="text-xs font-semibold text-slate-800">
+                      Sin movimientos internos registrados en este periodo
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1 rpt-num">
+                      No hubo traspasos, mermas ni conteos cíclicos entre {formatShortDate(startDate)} y {formatShortDate(endDate)}.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                      <div className="lg:col-span-5 space-y-2">
+                        <h3 className="text-xs font-semibold text-slate-700">Por categoría</h3>
+                        {data.inventario.categorias.length > 0 ? (
+                          data.inventario.categorias.map((c) => (
+                            <div
+                              key={c.categoria}
+                              className="px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-slate-900 truncate">
+                                  {CATEGORY_LABELS[c.categoria] || c.categoria}
+                                </div>
+                                <div className="text-[11px] text-slate-500 rpt-num">
+                                  {c.documentos} docs · {c.lineas} líneas
+                                </div>
+                              </div>
+                              <div className="text-sm font-bold text-slate-900 rpt-num shrink-0">
+                                {formatQty(c.unidades)}
+                              </div>
+                            </div>
+                          ))
+                        ) : (
+                          <p className="text-xs text-slate-500 py-2">Sin categorías registradas.</p>
+                        )}
+                      </div>
 
-            {data.saludSap.logsPorModulo.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-200">
-                      <th className="py-2 px-3 text-left">Módulo SAP_Log_Sincronizacion</th>
-                      <th className="py-2 px-3 text-right">Exitosos</th>
-                      <th className="py-2 px-3 text-right">Rechazados</th>
-                      <th className="py-2 px-3 text-right">Errores</th>
-                      <th className="py-2 px-3 text-right">Total Eventos</th>
-                      <th className="py-2 px-3 text-right">Tasa Éxito</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.saludSap.logsPorModulo.map((m) => {
-                      const pct = m.total > 0 ? ((m.exitosos / m.total) * 100).toFixed(1) : '100.0';
-                      return (
-                        <tr key={m.modulo} className="border-b border-slate-100">
-                          <td className="py-2 px-3 font-bold text-slate-800">{m.modulo}</td>
-                          <td className="py-2 px-3 text-right font-semibold text-emerald-700">{m.exitosos}</td>
-                          <td className="py-2 px-3 text-right font-semibold text-amber-700">{m.rechazados}</td>
-                          <td className="py-2 px-3 text-right font-semibold text-rose-700">{m.errores}</td>
-                          <td className="py-2 px-3 text-right font-bold text-slate-900">{m.total}</td>
-                          <td className="py-2 px-3 text-right font-bold text-slate-700">{pct}%</td>
+                      <div className="lg:col-span-7">
+                        <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-2">
+                          <BarChart2 size={14} aria-hidden="true" className="text-slate-500" />
+                          Evolución diaria de movimientos
+                        </h3>
+                        {data.inventario.flujoDiario.length > 0 ? (
+                          <div className="h-48 w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <AreaChart
+                                data={data.inventario.flujoDiario.map((x) => ({
+                                  ...x,
+                                  label: formatShortDate(x.fecha).slice(0, 5)
+                                }))}
+                                margin={{ top: 6, right: 10, left: 0, bottom: 0 }}
+                              >
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                                <XAxis
+                                  dataKey="label"
+                                  tick={{ fontSize: 11, fill: '#64748b' }}
+                                  tickLine={false}
+                                  axisLine={{ stroke: '#e2e8f0' }}
+                                />
+                                <YAxis
+                                  tick={{ fontSize: 11, fill: '#64748b' }}
+                                  tickLine={false}
+                                  axisLine={false}
+                                  width={44}
+                                />
+                                <Tooltip
+                                  formatter={(v: any) => [`${formatQty(Number(v))} UN`, 'Volumen']}
+                                  contentStyle={{
+                                    borderRadius: '10px',
+                                    border: '1px solid #e2e8f0',
+                                    boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
+                                    fontSize: '12px'
+                                  }}
+                                />
+                                <Area
+                                  type="monotone"
+                                  dataKey="unidades"
+                                  stroke={chartAccent}
+                                  strokeWidth={2}
+                                  fill={chartAccent}
+                                  fillOpacity={0.16}
+                                />
+                              </AreaChart>
+                            </ResponsiveContainer>
+                          </div>
+                        ) : (
+                          <div className="px-3 py-5 rounded-lg bg-slate-50 border border-slate-200/70 text-xs text-slate-500 text-center">
+                            Sin serie diaria en el rango seleccionado.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {data.inventario.topRutas.length > 0 && (
+                      <div>
+                        <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-2">
+                          <RouteIcon size={14} aria-hidden="true" className="text-slate-500" />
+                          Principales rutas entre almacenes
+                        </h3>
+                        <div className="overflow-x-auto border border-slate-200/80 rounded-lg">
+                          <table className="rpt-table text-xs">
+                            <thead>
+                              <tr>
+                                <th className="py-2 px-3 text-left">Origen</th>
+                                <th className="py-2 px-3 text-left">Destino</th>
+                                <th className="py-2 px-3 text-center">Mov.</th>
+                                <th className="py-2 px-3 text-right">Cant.</th>
+                                <th className="py-2 px-3 text-right">Volumen</th>
+                                <th className="py-2 px-3 text-left">Proporción</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {data.inventario.topRutas.map((r, i) => (
+                                <tr
+                                  key={`${r.almacenOrigen}-${r.almacenDestino}-${r.tipoMovimiento}-${i}`}
+                                  className="hover:bg-slate-50"
+                                >
+                                  <td className="py-2 px-3 rpt-mono font-semibold text-slate-900">{r.almacenOrigen}</td>
+                                  <td className="py-2 px-3 rpt-mono font-semibold text-slate-900">{r.almacenDestino}</td>
+                                  <td className="py-2 px-3 text-center">
+                                    <span
+                                      className="inline-flex px-2 py-0.5 rounded-md rpt-mono font-semibold text-[11px]"
+                                      style={{
+                                        backgroundColor: 'var(--rpt-accent-soft)',
+                                        color: 'var(--rpt-accent-ink)',
+                                        border: '1px solid var(--rpt-accent-border)'
+                                      }}
+                                    >
+                                      {r.tipoMovimiento}
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-3 text-right rpt-num text-slate-600">{r.movimientos}</td>
+                                  <td className="py-2 px-3 text-right rpt-num font-semibold text-slate-900 whitespace-nowrap">
+                                    {formatQty(r.unidades)}{' '}
+                                    <span className="text-[11px] font-normal text-slate-500">({r.porcentaje}%)</span>
+                                  </td>
+                                  <td className="py-2 px-3 w-36">
+                                    <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full"
+                                        style={{
+                                          width: `${Math.min(100, r.porcentaje)}%`,
+                                          backgroundColor: 'var(--rpt-accent)'
+                                        }}
+                                      />
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </section>
+
+            <section className="rpt-card overflow-hidden xl:col-span-5">
+              <ReportSectionHeader
+                title="Integración y cola SAP"
+                description="Documentos pendientes de envío y tasa de éxito por módulo."
+                icon={<Activity size={15} />}
+                rightSlot={
+                  <span
+                    className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border rpt-num ${
+                      data.saludSap.colaActual.totalPendientesOErrores > 0
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    }`}
+                  >
+                    {data.saludSap.colaActual.totalPendientesOErrores} en cola
+                  </span>
+                }
+              />
+
+              <div className="p-4 space-y-4">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500 truncate">Entradas</div>
+                    <div
+                      className={`text-lg font-bold rpt-num mt-0.5 ${
+                        data.saludSap.colaActual.inboundPendientes > 0 ? 'text-rose-700' : 'text-slate-900'
+                      }`}
+                    >
+                      {data.saludSap.colaActual.inboundPendientes}
+                    </div>
+                  </div>
+                  <div className="px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500 truncate">Salidas</div>
+                    <div
+                      className={`text-lg font-bold rpt-num mt-0.5 ${
+                        data.saludSap.colaActual.outboundPendientes > 0 ? 'text-rose-700' : 'text-slate-900'
+                      }`}
+                    >
+                      {data.saludSap.colaActual.outboundPendientes}
+                    </div>
+                  </div>
+                  <div className="px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500 truncate">Ajustes</div>
+                    <div
+                      className={`text-lg font-bold rpt-num mt-0.5 ${
+                        data.saludSap.colaActual.ajustesPendientes > 0 ? 'text-rose-700' : 'text-slate-900'
+                      }`}
+                    >
+                      {data.saludSap.colaActual.ajustesPendientes}
+                    </div>
+                  </div>
+                </div>
+
+                {data.saludSap.logsPorModulo.length > 0 ? (
+                  <div className="overflow-x-auto border border-slate-200/80 rounded-lg">
+                    <table className="rpt-table text-xs">
+                      <thead>
+                        <tr>
+                          <th className="py-2 px-3 text-left">Módulo</th>
+                          <th className="py-2 px-2 text-right">OK</th>
+                          <th className="py-2 px-2 text-right">Rech.</th>
+                          <th className="py-2 px-2 text-right">Err.</th>
+                          <th className="py-2 px-3 text-right">Éxito</th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                      </thead>
+                      <tbody>
+                        {data.saludSap.logsPorModulo.map((m) => {
+                          const pctNum = m.total > 0 ? (m.exitosos / m.total) * 100 : 100;
+                          const pctColor =
+                            pctNum >= 95
+                              ? 'text-emerald-700'
+                              : pctNum >= 80
+                              ? 'text-amber-700'
+                              : 'text-rose-700';
+                          return (
+                            <tr key={m.modulo} className="hover:bg-slate-50">
+                              <td className="py-2 px-3 rpt-mono font-semibold text-slate-900">{m.modulo}</td>
+                              <td className="py-2 px-2 text-right rpt-num font-medium text-emerald-700">{m.exitosos}</td>
+                              <td className="py-2 px-2 text-right rpt-num font-medium text-amber-700">{m.rechazados}</td>
+                              <td className="py-2 px-2 text-right rpt-num font-medium text-rose-700">{m.errores}</td>
+                              <td className={`py-2 px-3 text-right rpt-num font-semibold ${pctColor}`}>
+                                {pctNum.toFixed(1)}%
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="px-3 py-4 rounded-lg bg-slate-50 border border-slate-200/70 text-xs text-slate-500 text-center">
+                    Sin eventos de sincronización SAP registrados en el rango seleccionado.
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="text-xs text-slate-400">Sin logs de sincronización SAP registrados en el rango seleccionado.</div>
-            )}
+            </section>
           </div>
         </>
       )}
