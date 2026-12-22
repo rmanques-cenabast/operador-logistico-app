@@ -1,0 +1,113 @@
+/* ==========================================================================
+   Outbound Workspace — Scoped Polish Styles
+   Strictly scoped to .outbound-workspace so no other module is affected.
+   ========================================================================== */
+
+.outbound-workspace {
+  --out-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --out-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --out-accent: #1d4ed8;
+  --out-accent-hover: #1e40af;
+  --out-ring: #3b82f6;
+
+  font-family: var(--out-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.outbound-workspace[data-linea='INT'] {
+  --out-accent: #047857;
+  --out-accent-hover: #065f46;
+  --out-ring: #10b981;
+}
+
+.outbound-workspace * {
+  font-family: var(--out-font-sans);
+}
+
+.outbound-workspace select,
+.outbound-workspace option {
+  font-family: var(--out-font-sans);
+}
+
+.outbound-workspace .out-mono,
+.outbound-workspace .font-mono {
+  font-family: var(--out-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.outbound-workspace .out-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.outbound-workspace table.out-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.outbound-workspace table.out-table th {
+  font-family: var(--out-font-sans);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  background-color: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.outbound-workspace table.out-table td {
+  font-family: var(--out-font-sans);
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.outbound-workspace table.out-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.outbound-workspace .out-btn-primary {
+  background-color: var(--out-accent);
+  color: #ffffff;
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.outbound-workspace .out-btn-primary:hover:not(:disabled) {
+  background-color: var(--out-accent-hover);
+}
+
+.outbound-workspace .out-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.outbound-workspace .out-focus:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--out-ring);
+}
+
+@keyframes outShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.outbound-workspace .out-skeleton {
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: outShimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .outbound-workspace .out-skeleton {
+    animation: none !important;
+  }
+  .outbound-workspace * {
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,10 +1,23 @@
 import React from 'react';
-import { Eye, Truck, Clock, CheckCircle2, PackageCheck, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  Eye,
+  Truck,
+  Clock,
+  CheckCircle2,
+  PackageCheck,
+  ChevronLeft,
+  ChevronRight,
+  AlertCircle,
+  RotateCcw
+} from 'lucide-react';
 import { OutboundDelivery } from '../../services/outbound.service';
 
 interface OutboundTableProps {
   deliveries: OutboundDelivery[];
   loading: boolean;
+  isDispatchedView?: boolean;
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
   onSelectDelivery: (delivery: OutboundDelivery) => void;
   currentPage?: number;
   totalPages?: number;
@@ -17,6 +30,9 @@ interface OutboundTableProps {
 export const OutboundTable: React.FC<OutboundTableProps> = ({
   deliveries,
   loading,
+  isDispatchedView = false,
+  hasActiveFilters = false,
+  onClearFilters,
   onSelectDelivery,
   currentPage = 1,
   totalPages = 1,
@@ -25,8 +41,19 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
   onPageChange,
   onItemsPerPageChange
 }) => {
+  const todayIso = (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  })();
+
+  const parseDateIso = (dateStr: string | null): string | null => {
+    if (!dateStr) return null;
+    const clean = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr.split(' ')[0];
+    return /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : null;
+  };
+
   const formatDate = (dateStr: string | null) => {
-    if (!dateStr) return '-';
+    if (!dateStr) return '—';
     const cleanDate = dateStr.includes('T') ? dateStr.split('T')[0] : dateStr.split(' ')[0];
     const parts = cleanDate.split('-');
     if (parts.length === 3) {
@@ -44,35 +71,35 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
     switch (estado) {
       case 'PENDIENTE_PICKING':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 uppercase tracking-wide">
-            <Clock size={11} />
-            PENDIENTE PICKING
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+            <Clock size={11} aria-hidden="true" className="shrink-0" />
+            Pendiente picking
           </span>
         );
       case 'EN_PICKING':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200 uppercase tracking-wide">
-            <PackageCheck size={11} />
-            EN PICKING
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 whitespace-nowrap">
+            <PackageCheck size={11} aria-hidden="true" className="shrink-0" />
+            En picking
           </span>
         );
       case 'PICKING_CONFIRMADO':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 uppercase tracking-wide">
-            <CheckCircle2 size={11} />
-            PICKING CONFIRMADO
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-800 border border-purple-200 whitespace-nowrap">
+            <CheckCircle2 size={11} aria-hidden="true" className="shrink-0" />
+            Picking confirmado
           </span>
         );
       case 'DESPACHADO':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
-            <Truck size={11} />
-            DESPACHADO
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+            <Truck size={11} aria-hidden="true" className="shrink-0" />
+            Despachado
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 uppercase">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
             {estado}
           </span>
         );
@@ -80,43 +107,70 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <section className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
+        <table className="out-table text-[13px]">
           <thead>
-            <tr className="bg-slate-50/75 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <th className="py-3 px-2.5 text-center">ENTREGA SAP</th>
-              <th className="py-3 px-2.5 text-center">DOC</th>
-              <th className="py-3 px-2.5 text-center">SOLICITANTE</th>
-              <th className="py-3 px-2.5 text-center">DESTINATARIO</th>
-              <th className="py-3 px-3">RAZÓN SOCIAL</th>
-              <th className="py-3 px-3">DIRECCIÓN DESTINO</th>
-              <th className="py-3 px-2.5 text-center">COMPROMISO</th>
-              <th className="py-3 px-2 text-center">LÍNEAS</th>
-              <th className="py-3 px-2.5 text-center">PICKING</th>
-              <th className="py-3 px-2.5 text-center">ESTADO</th>
+            <tr>
+              <th className="py-3 px-3 text-left">Entrega SAP</th>
+              <th className="py-3 px-2.5 text-left">Doc</th>
+              <th className="py-3 px-2.5 text-left">Solicitante</th>
+              <th className="py-3 px-2.5 text-left">Destinatario</th>
+              <th className="py-3 px-3 text-left">Razón social</th>
+              <th className="py-3 px-3 text-left">Dirección destino</th>
+              <th className="py-3 px-2.5 text-center">Compromiso</th>
+              <th className="py-3 px-2 text-center">Líneas</th>
+              <th className="py-3 px-2.5 text-center">Picking</th>
+              <th className="py-3 px-2.5 text-left">Estado</th>
               <th className="py-3 px-2 text-center">SM</th>
-              <th className="py-3 px-2.5 text-center">GUÍA DTE</th>
-              <th className="py-3 px-2.5 text-center">DOC SAP</th>
-              <th className="py-3 px-2.5 text-center">ACCIÓN</th>
+              <th className="py-3 px-2.5 text-center">Guía DTE</th>
+              <th className="py-3 px-2.5 text-center">Doc SAP</th>
+              <th className="py-3 px-3 text-center">Acción</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
+          <tbody>
             {loading ? (
-              <tr>
-                <td colSpan={14} className="py-12 text-center text-slate-400">
-                  <div className="flex flex-col items-center justify-center gap-2">
-                    <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin"></div>
-                    <span className="text-xs font-semibold tracking-wider uppercase text-slate-500">
-                      CARGANDO ENTREGAS DE SALIDA...
-                    </span>
-                  </div>
-                </td>
-              </tr>
+              Array.from({ length: 8 }).map((_, rIdx) => (
+                <tr key={rIdx} aria-hidden="true">
+                  {Array.from({ length: 14 }).map((__, cIdx) => (
+                    <td key={cIdx} className="py-3.5 px-2.5">
+                      <div
+                        className={`out-skeleton h-3.5 ${
+                          cIdx === 4 || cIdx === 5 ? 'w-32' : cIdx === 9 ? 'w-24' : 'w-14 mx-auto'
+                        }`}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))
             ) : deliveries.length === 0 ? (
               <tr>
-                <td colSpan={14} className="py-12 text-center text-slate-400 font-medium">
-                  NO SE ENCONTRARON ENTREGAS DE SALIDA ACTIVAS
+                <td colSpan={14} className="py-12 px-6 text-center">
+                  <div className="max-w-sm mx-auto">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 flex items-center justify-center mx-auto mb-3">
+                      <Truck size={18} aria-hidden="true" />
+                    </div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      {isDispatchedView
+                        ? 'No se encontraron despachos realizados'
+                        : 'No se encontraron entregas activas'}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {hasActiveFilters
+                        ? 'Prueba ajustando el buscador o los filtros seleccionados.'
+                        : 'Sincroniza desde SAP o revisa más tarde cuando existan nuevas entregas.'}
+                    </p>
+                    {hasActiveFilters && onClearFilters && (
+                      <button
+                        type="button"
+                        onClick={onClearFilters}
+                        className="out-focus mt-3 inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                      >
+                        <RotateCcw size={13} aria-hidden="true" />
+                        Limpiar filtros
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ) : (
@@ -124,154 +178,207 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
                 const totalReq = delivery.TotalCantidadSolicitada || 1;
                 const totalPick = delivery.TotalCantidadPickeada || 0;
                 const percent = Math.min(100, Math.round((totalPick / totalReq) * 100));
+                const entregaNum =
+                  delivery.Numero_Entrega_SAP ||
+                  (delivery as any).entregaSalidaSap ||
+                  (delivery as any).entregaSap;
+                const docNum =
+                  delivery.Doc_Modelo && !delivery.Doc_Modelo.startsWith('PED-')
+                    ? delivery.Doc_Modelo
+                    : delivery.Pedido_Venta_SAP && !delivery.Pedido_Venta_SAP.startsWith('PED-')
+                    ? delivery.Pedido_Venta_SAP
+                    : '—';
+                const compromisoIso = parseDateIso(delivery.Fecha_Compromiso);
+                const isOverdue =
+                  !isDispatchedView &&
+                  delivery.Estado !== 'DESPACHADO' &&
+                  Boolean(compromisoIso && compromisoIso < todayIso);
+                const fullAddress = delivery.Direccion_Destino
+                  ? `${delivery.Direccion_Destino}${delivery.Comuna ? `, ${delivery.Comuna}` : ''}`
+                  : '—';
+                const smCode =
+                  delivery.SM ||
+                  (delivery.Estado === 'DESPACHADO'
+                    ? 'C'
+                    : delivery.Estado === 'EN_PICKING' || delivery.Estado === 'PICKING_CONFIRMADO'
+                    ? 'B'
+                    : 'A');
 
                 return (
                   <tr
-                    key={delivery.IdEntrega || (delivery as any).idEntrega || delivery.Numero_Entrega_SAP}
-                    className="hover:bg-slate-50/60 transition-colors group"
+                    key={delivery.IdEntrega || (delivery as any).idEntrega || entregaNum}
+                    onClick={() => onSelectDelivery(delivery)}
+                    className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
                   >
-                    {/* ENTREGA SAP */}
-                    <td className="py-3 px-2.5 text-center font-mono font-bold text-blue-600 text-xs whitespace-nowrap">
-                      {delivery.Numero_Entrega_SAP || (delivery as any).entregaSalidaSap || (delivery as any).entregaSap}
+                    {/* Entrega SAP */}
+                    <td className="py-3 px-3 out-mono font-semibold text-blue-700 text-xs whitespace-nowrap">
+                      {entregaNum}
                     </td>
 
-                    {/* DOC (MODELO / PEDIDO) */}
-                    <td className="py-3 px-2.5 text-center font-mono font-semibold text-slate-700 text-xs whitespace-nowrap">
-                      {delivery.Doc_Modelo && !delivery.Doc_Modelo.startsWith('PED-')
-                        ? delivery.Doc_Modelo
-                        : (delivery.Pedido_Venta_SAP && !delivery.Pedido_Venta_SAP.startsWith('PED-') ? delivery.Pedido_Venta_SAP : '-')}
+                    {/* Doc */}
+                    <td className="py-3 px-2.5 out-mono text-slate-600 text-xs whitespace-nowrap">
+                      {docNum}
                     </td>
 
-                    {/* SOLICITANTE */}
-                    <td className="py-3 px-2.5 text-center whitespace-nowrap">
-                      {delivery.Solicitante ? (
-                        <span className="font-mono font-bold text-slate-800 text-xs px-2 py-0.5 rounded bg-slate-100 border border-slate-200 inline-block" title={`Solicitante SAP (KUNAG): ${delivery.Solicitante}`}>
-                          {delivery.Solicitante}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 font-mono text-xs">-</span>
-                      )}
+                    {/* Solicitante (limpio sin recuadro extra) */}
+                    <td
+                      className="py-3 px-2.5 out-mono text-slate-700 text-xs whitespace-nowrap"
+                      title={delivery.Solicitante ? `Solicitante SAP (KUNAG): ${delivery.Solicitante}` : undefined}
+                    >
+                      {delivery.Solicitante || <span className="text-slate-300">—</span>}
                     </td>
 
-                    {/* DESTINATARIO (CÓDIGO KUNNR) */}
-                    <td className="py-3 px-2.5 text-center whitespace-nowrap">
-                      {delivery.Codigo_Destinatario ? (
-                        <span className="font-mono font-bold text-sky-700 text-xs px-2 py-0.5 rounded bg-sky-50 border border-sky-200 inline-block" title={`Código Destinatario (KUNNR): ${delivery.Codigo_Destinatario}`}>
-                          {delivery.Codigo_Destinatario}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 font-mono text-xs">-</span>
-                      )}
+                    {/* Destinatario (código KUNNR limpio) */}
+                    <td
+                      className="py-3 px-2.5 out-mono font-medium text-sky-700 text-xs whitespace-nowrap"
+                      title={
+                        delivery.Codigo_Destinatario
+                          ? `Código destinatario (KUNNR): ${delivery.Codigo_Destinatario}`
+                          : undefined
+                      }
+                    >
+                      {delivery.Codigo_Destinatario || <span className="text-slate-300">—</span>}
                     </td>
 
-                    {/* RAZÓN SOCIAL (NOMBRE CLIENTE) */}
-                    <td className="py-3 px-3">
-                      <div className="font-semibold text-slate-800 uppercase line-clamp-1 text-xs" title={delivery.Destinatario}>
+                    {/* Razón social */}
+                    <td className="py-3 px-3 max-w-[220px]">
+                      <div
+                        className="font-semibold text-slate-900 truncate text-xs"
+                        title={delivery.Destinatario}
+                      >
                         {delivery.Destinatario}
                       </div>
                     </td>
 
-                    {/* DIRECCIÓN DESTINO */}
-                    <td className="py-3 px-3">
-                      <div className="text-[11px] text-slate-600 uppercase line-clamp-1 font-medium">
-                        {delivery.Direccion_Destino ? `${delivery.Direccion_Destino}${delivery.Comuna ? `, ${delivery.Comuna}` : ''}` : '-'}
+                    {/* Dirección destino */}
+                    <td className="py-3 px-3 max-w-[240px]">
+                      <div className="text-xs text-slate-500 truncate" title={fullAddress}>
+                        {fullAddress}
                       </div>
                     </td>
 
-                    {/* FECHA COMPROMISO */}
-                    <td className="py-3 px-2.5 text-center font-mono text-[11px] text-slate-600 whitespace-nowrap">
-                      {formatDate(delivery.Fecha_Compromiso)}
+                    {/* Fecha compromiso (alerta visual si vencida) */}
+                    <td className="py-3 px-2.5 text-center whitespace-nowrap">
+                      <span
+                        className={`out-num text-xs ${
+                          isOverdue ? 'text-rose-700 font-semibold' : 'text-slate-600'
+                        }`}
+                        title={isOverdue ? 'Fecha de compromiso vencida' : undefined}
+                      >
+                        {formatDate(delivery.Fecha_Compromiso)}
+                      </span>
                     </td>
 
-                    {/* ÍTEMS */}
-                    <td className="py-3 px-2 text-center font-mono font-semibold whitespace-nowrap text-xs">
+                    {/* Líneas */}
+                    <td className="py-3 px-2 text-center out-num font-semibold text-slate-700 text-xs whitespace-nowrap">
                       {delivery.TotalItems}
                     </td>
 
-                    {/* PICKING (PROGRESO RESUMIDO Y COMPACTO) */}
+                    {/* Picking con barra de progreso */}
                     <td className="py-3 px-2.5 text-center whitespace-nowrap">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono ${percent === 100
-                          ? 'bg-emerald-50 text-emerald-700 font-bold border border-emerald-200'
-                          : percent > 0
-                            ? 'bg-sky-50 text-sky-700 font-semibold border border-sky-200'
-                            : 'bg-slate-100 text-slate-600 font-medium'
-                        }`}>
-                        <span>{totalPick}/{totalReq}</span>
-                        <span className={percent === 100 ? 'text-emerald-600 font-bold' : 'text-slate-400'}>({percent}%)</span>
-                      </span>
+                      <div className="inline-flex flex-col items-center gap-1 min-w-[78px]">
+                        <span
+                          className={`out-num text-[11px] font-semibold ${
+                            percent === 100
+                              ? 'text-emerald-700'
+                              : percent > 0
+                              ? 'text-sky-700'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {totalPick}/{totalReq}{' '}
+                          <span className="font-normal opacity-75">({percent}%)</span>
+                        </span>
+                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              percent === 100
+                                ? 'bg-emerald-500'
+                                : percent > 0
+                                ? 'bg-sky-500'
+                                : 'bg-slate-200'
+                            }`}
+                            style={{ width: `${percent}%` }}
+                          />
+                        </div>
+                      </div>
                     </td>
 
-                    {/* ESTADO OPERATIVO */}
-                    <td className="py-3 px-2.5 text-center whitespace-nowrap">
+                    {/* Estado operativo */}
+                    <td className="py-3 px-2.5 whitespace-nowrap">
                       {renderStatusBadge(delivery.Estado)}
                     </td>
 
-                    {/* ESTATUS SM SAP (WBSTK) */}
+                    {/* SM SAP */}
                     <td className="py-3 px-2 text-center whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center justify-center w-6 h-6 rounded-md font-mono font-bold text-xs border ${delivery.SM === 'C' || delivery.Estado === 'DESPACHADO'
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                            : delivery.SM === 'B' || delivery.Estado === 'EN_PICKING' || delivery.Estado === 'PICKING_CONFIRMADO'
-                              ? 'bg-sky-100 text-sky-800 border-sky-300'
-                              : 'bg-amber-100 text-amber-800 border-amber-300'
-                          }`}
-                        title={`Estatus Salida de Mercancías SAP (WBSTK): ${(delivery.SM === 'C' || delivery.Estado === 'DESPACHADO')
-                            ? 'C - Salida Contabilizada / PGI 601'
-                            : (delivery.SM === 'B' || delivery.Estado === 'EN_PICKING' || delivery.Estado === 'PICKING_CONFIRMADO')
-                              ? 'B - Tratado parcialmente'
-                              : 'A - No tratado / Pendiente picking'
-                          }`}
+                        className={`inline-flex items-center justify-center w-6 h-6 rounded-md out-mono font-bold text-[11px] border ${
+                          smCode === 'C'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : smCode === 'B'
+                            ? 'bg-sky-50 text-sky-800 border-sky-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                        title={`Estatus Salida de Mercancías SAP (WBSTK): ${
+                          smCode === 'C'
+                            ? 'C - Salida contabilizada (PGI 601)'
+                            : smCode === 'B'
+                            ? 'B - Tratado parcialmente'
+                            : 'A - Pendiente picking'
+                        }`}
                       >
-                        {delivery.SM || (delivery.Estado === 'DESPACHADO' ? 'C' : delivery.Estado === 'EN_PICKING' || delivery.Estado === 'PICKING_CONFIRMADO' ? 'B' : 'A')}
+                        {smCode}
                       </span>
                     </td>
 
-                    {/* GUÍA DTE */}
-                    <td className="py-3 px-2.5 text-center font-mono text-[11px] font-semibold whitespace-nowrap">
+                    {/* Guía DTE */}
+                    <td className="py-3 px-2.5 text-center whitespace-nowrap">
                       {delivery.Folio_DTE ? (
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="inline-flex px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 out-mono text-[11px] font-semibold">
                           {delivery.Folio_DTE}
                         </span>
                       ) : (
-                        <span className="text-slate-400 font-mono text-xs">-</span>
+                        <span className="text-slate-300 text-xs">—</span>
                       )}
                     </td>
 
-                    {/* DOC SAP (DOCUMENTO DE MATERIAL PGI) */}
-                    <td className="py-3 px-2.5 text-center font-mono whitespace-nowrap">
+                    {/* Doc SAP */}
+                    <td className="py-3 px-2.5 text-center whitespace-nowrap">
                       {delivery.Documento_SAP_PGI ? (
                         <span
-                          className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-mono font-bold inline-block"
-                          title={`Documento de Material SAP (PGI Mov. 601): ${delivery.Documento_SAP_PGI}`}
+                          className="inline-flex px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[11px] out-mono font-semibold"
+                          title={`Documento de Material SAP (PGI 601): ${delivery.Documento_SAP_PGI}`}
                         >
                           {delivery.Documento_SAP_PGI}
                         </span>
                       ) : delivery.Estado_SAP === 'ERROR' ? (
                         <span
-                          className="px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold inline-block cursor-help"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-help"
                           title={delivery.Observaciones || 'Error al contabilizar en SAP'}
                         >
-                          ERROR SAP
+                          <AlertCircle size={11} aria-hidden="true" />
+                          Error SAP
                         </span>
                       ) : (
-                        <span className="text-slate-400 font-mono text-xs">-</span>
+                        <span className="text-slate-300 text-xs">—</span>
                       )}
                     </td>
 
-                    {/* ACCIÓN */}
-                    <td className="py-3 px-2.5 text-center whitespace-nowrap">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectDelivery(delivery);
-                          }}
-                          className="inline-flex items-center justify-center p-1.5 rounded-lg bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-600 transition-all duration-200 shadow-sm cursor-pointer"
-                          title="Ver Detalle y Guía"
-                        >
-                          <Eye size={15} />
-                        </button>
-                      </div>
+                    {/* Acción */}
+                    <td className="py-3 px-3 text-center whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectDelivery(delivery);
+                        }}
+                        aria-label={`Ver detalle de entrega ${entregaNum}`}
+                        className="out-focus inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-900 hover:text-white hover:border-slate-900 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                        title="Ver detalle y guía"
+                      >
+                        <Eye size={13} aria-hidden="true" />
+                        <span>Ver</span>
+                      </button>
                     </td>
                   </tr>
                 );
@@ -281,22 +388,30 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
         </table>
       </div>
 
-      {/* PAGINACIÓN CON ESTILO HOMOLOGADO */}
-      <div className="flex flex-col sm:flex-row justify-between items-center px-5 py-3.5 border-t border-slate-200 bg-white gap-3 font-mono text-xs uppercase">
-        <div className="flex flex-wrap items-center gap-3 text-slate-500">
+      {/* Paginación limpia */}
+      <div className="flex flex-col sm:flex-row justify-between items-center px-4 py-3 border-t border-slate-200 bg-slate-50/70 gap-3 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-3 out-num">
           <span>
-            MOSTRANDO RESULTADOS {totalItems === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1} AL {Math.min(currentPage * itemsPerPage, totalItems)} DE UN TOTAL DE {totalItems} ENTREGAS
+            Mostrando{' '}
+            <strong className="text-slate-900">
+              {totalItems === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1}–{Math.min(currentPage * itemsPerPage, totalItems)}
+            </strong>{' '}
+            de <strong className="text-slate-900">{totalItems.toLocaleString('es-CL')}</strong> entregas
           </span>
-          <div className="flex items-center gap-1.5 ml-2">
-            <span className="text-[11px] text-slate-400">POR PÁG:</span>
+
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="outbound-page-size" className="text-slate-500">
+              Por página
+            </label>
             <select
+              id="outbound-page-size"
               value={itemsPerPage}
               onChange={(e) => {
                 const newLimit = Number(e.target.value);
                 if (onItemsPerPageChange) onItemsPerPageChange(newLimit);
                 if (onPageChange) onPageChange(1);
               }}
-              className="bg-slate-50 border border-slate-200 rounded px-2 py-0.5 text-xs font-semibold text-slate-700 outline-none cursor-pointer focus:border-blue-500"
+              className="h-7 bg-white border border-slate-200 rounded-md px-2 text-xs font-semibold text-slate-800 outline-none cursor-pointer focus:border-blue-600"
             >
               <option value={10}>10</option>
               <option value={15}>15</option>
@@ -306,30 +421,35 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2 out-num">
           <button
+            type="button"
             onClick={() => onPageChange && onPageChange(Math.max(1, currentPage - 1))}
             disabled={currentPage <= 1 || loading}
-            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-            title="PÁGINA ANTERIOR"
+            aria-label="Página anterior"
+            className="out-focus inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
-            <ChevronLeft size={16} />
+            <ChevronLeft size={14} aria-hidden="true" />
+            Anterior
           </button>
 
-          <div className="px-3 py-1 font-semibold text-slate-700">
-            PÁGINA {currentPage} DE {Math.max(1, totalPages)}
-          </div>
+          <span className="px-2 text-slate-600">
+            Página <strong className="text-slate-900">{currentPage}</strong> de{' '}
+            <strong className="text-slate-900">{Math.max(1, totalPages)}</strong>
+          </span>
 
           <button
+            type="button"
             onClick={() => onPageChange && onPageChange(Math.min(totalPages, currentPage + 1))}
             disabled={currentPage >= totalPages || loading}
-            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-            title="PÁGINA SIGUIENTE"
+            aria-label="Página siguiente"
+            className="out-focus inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
-            <ChevronRight size={16} />
+            Siguiente
+            <ChevronRight size={14} aria-hidden="true" />
           </button>
         </div>
       </div>
-    </div>
+    </section>
   );
 };
