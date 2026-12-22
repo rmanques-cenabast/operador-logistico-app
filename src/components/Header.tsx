@@ -69,7 +69,7 @@ const Header: React.FC<HeaderProps> = ({ searchPlaceholder = "Buscar Pre Avisos,
   }, [showMenu]);
 
   return (
-    <header className="top-header" style={{ display: 'flex', alignItems: 'center', padding: '12px 24px', gap: '16px', minHeight: '64px', borderBottom: '1px solid var(--border-color)', background: 'white' }}>
+    <header className="top-header" style={{ position: 'sticky', top: 0, left: 0, zIndex: 30, width: '100%', display: 'flex', alignItems: 'center', padding: '12px 24px', gap: '16px', minHeight: '64px', borderBottom: '1px solid var(--border-color)', background: 'white' }}>
       <div className="header-brand" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
         <button
           type="button"
