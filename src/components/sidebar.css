@@ -1,0 +1,236 @@
+/* ==========================================================================
+   Sidebar Navigation — Scoped UI/UX Pro Max Styles
+   Strictly scoped to .opl-sidebar-rail and .opl-sidebar-drawer.
+   ========================================================================== */
+
+.opl-sidebar-rail,
+.opl-sidebar-drawer {
+  --sb-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --sb-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sb-accent: #1d4ed8;
+  --sb-accent-strong: #2563eb;
+  --sb-accent-soft: #eff6ff;
+  --sb-accent-border: #bfdbfe;
+  --sb-accent-ring: rgba(37, 99, 235, 0.25);
+
+  font-family: var(--sb-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.opl-sidebar-rail[data-linea='INT'],
+.opl-sidebar-drawer[data-linea='INT'] {
+  --sb-accent: #047857;
+  --sb-accent-strong: #059669;
+  --sb-accent-soft: #ecfdf5;
+  --sb-accent-border: #a7f3d0;
+  --sb-accent-ring: rgba(5, 150, 105, 0.25);
+}
+
+.opl-sidebar-rail *,
+.opl-sidebar-drawer * {
+  font-family: var(--sb-font-sans);
+}
+
+.opl-sidebar-drawer .sb-mono {
+  font-family: var(--sb-font-mono);
+}
+
+/* Focus ring accesible */
+.opl-sidebar-rail .sb-focus:focus-visible,
+.opl-sidebar-drawer .sb-focus:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--sb-accent-strong);
+}
+
+/* Rail activo con indicador lateral y color de línea de negocio */
+.opl-sidebar-rail .rail-item {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  color: #64748b;
+  transition: background-color 160ms ease, color 160ms ease, transform 120ms ease;
+}
+
+.opl-sidebar-rail .rail-item:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.opl-sidebar-rail .rail-item:active {
+  transform: scale(0.95);
+}
+
+.opl-sidebar-rail .rail-item.active {
+  background-color: var(--sb-accent-soft);
+  color: var(--sb-accent);
+  box-shadow: inset 0 0 0 1px var(--sb-accent-border);
+}
+
+.opl-sidebar-rail .rail-item.active::before {
+  content: '';
+  position: absolute;
+  left: -15px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 20px;
+  border-radius: 0 4px 4px 0;
+  background-color: var(--sb-accent-strong);
+}
+
+.opl-sidebar-rail .rail-item .rail-tooltip {
+  font-family: var(--sb-font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: #0f172a;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+/* Drawer off-canvas pulido */
+.opl-sidebar-drawer {
+  width: 284px !important;
+  background: #ffffff;
+  border-right: 1px solid #e2e8f0;
+  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.18), 0 8px 16px -6px rgba(15, 23, 42, 0.08);
+}
+
+/* Botón padre de módulo (acordeón) */
+.opl-sidebar-drawer .sb-group-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.opl-sidebar-drawer .sb-group-btn:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.opl-sidebar-drawer .sb-group-btn.is-active {
+  background: #f8fafc;
+  color: #0f172a;
+  font-weight: 600;
+  border-color: #e2e8f0;
+}
+
+.opl-sidebar-drawer .sb-group-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  background: transparent;
+  transition: background-color 150ms ease, color 150ms ease;
+  flex-shrink: 0;
+}
+
+.opl-sidebar-drawer .sb-group-btn:hover .sb-group-icon {
+  color: #334155;
+  background: #f1f5f9;
+}
+
+.opl-sidebar-drawer .sb-group-btn.is-active .sb-group-icon {
+  background: var(--sb-accent-soft);
+  color: var(--sb-accent);
+}
+
+.opl-sidebar-drawer .sb-chevron {
+  color: #94a3b8;
+  transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1), color 150ms ease;
+  flex-shrink: 0;
+}
+
+.opl-sidebar-drawer .sb-group-btn.is-open .sb-chevron {
+  transform: rotate(90deg);
+  color: #475569;
+}
+
+/* Lista de sub-ítems con guía vertical limpia */
+.opl-sidebar-drawer .sb-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 8px 23px;
+  padding-left: 12px;
+  border-left: 1.5px solid #e2e8f0;
+}
+
+.opl-sidebar-drawer .sb-sublink {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #64748b;
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.opl-sidebar-drawer .sb-sublink:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.opl-sidebar-drawer .sb-sublink.active {
+  background: var(--sb-accent-soft);
+  color: var(--sb-accent);
+  font-weight: 600;
+}
+
+.opl-sidebar-drawer .sb-sublink.active::before {
+  content: '';
+  position: absolute;
+  left: -13.5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--sb-accent-strong);
+}
+
+/* Scrollbar sutil en el drawer */
+.opl-sidebar-drawer nav::-webkit-scrollbar {
+  width: 5px;
+}
+
+.opl-sidebar-drawer nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.opl-sidebar-drawer nav::-webkit-scrollbar-thumb {
+  background: #e2e8f0;
+  border-radius: 999px;
+}
+
+.opl-sidebar-drawer nav::-webkit-scrollbar-thumb:hover {
+  background: #cbd5e1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opl-sidebar-rail *,
+  .opl-sidebar-drawer * {
+    transition-duration: 0.01ms !important;
+  }
+}

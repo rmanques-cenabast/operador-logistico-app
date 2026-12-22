@@ -23,6 +23,7 @@ const Arrivals = lazy(() => import('./pages/Arrivals'));
 const MaestrosClientes = lazy(() => import('./pages/MaestrosClientes'));
 const MaestrosMateriales = lazy(() => import('./pages/MaestrosMateriales'));
 const MaestrosProveedores = lazy(() => import('./pages/MaestrosProveedores'));
+const Settings = lazy(() => import('./pages/Settings'));
 
 // Fallback de carga ligero y elegante
 const PageLoader = () => (
@@ -53,7 +54,8 @@ const App: React.FC = () => {
                 <Route path="inventario/muestras" element={<InventorySamples />} />
                 <Route path="inventario/especial" element={<InventorySpecial />} />
                 <Route path="inventario/entradas-especiales" element={<InventorySpecial />} />
-                <Route path="salida" element={<Outbound />} />
+                <Route path="salida" element={<Outbound activeView="en_curso" />} />
+                <Route path="salida/despachos" element={<Outbound activeView="despachados" />} />
                 <Route path="reportes" element={<Reports activeView="overview" />} />
                 <Route path="reportes/conciliacion" element={<Reports activeView="reconciliation" />} />
                 <Route path="reportes/operacion" element={<Reports activeView="operations" />} />
@@ -61,6 +63,8 @@ const App: React.FC = () => {
                 <Route path="maestros/clientes" element={<MaestrosClientes />} />
                 <Route path="maestros/materiales" element={<MaestrosMateriales />} />
                 <Route path="maestros/proveedores" element={<MaestrosProveedores />} />
+                <Route path="configuracion" element={<Navigate to="/configuracion/sincronizacion" replace />} />
+                <Route path="configuracion/sincronizacion" element={<Settings activeSection="sincronizacion" />} />
               </Route>
             </Route>
 
