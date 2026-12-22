@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Header from '../../components/Header';
 import { VISOR_API_URL, getApiHeaders } from '../../config/api';
-import * as XLSX from 'xlsx';
+import writeXlsxFile from 'write-excel-file/browser';
 import { 
   Warehouse, 
   Search, 
@@ -180,55 +180,32 @@ const InventoryStockWarehouse: React.FC = () => {
     );
   }, [filteredItems]);
 
-  const exportToXLSX = () => {
+  const exportToXLSX = async () => {
     if (filteredItems.length === 0) return;
 
-    const dataToExport = filteredItems.map(i => ({
-      'Material': i.codigoMaterial,
-      'Ce.': i.centro || '6000',
-      'Alm.': i.almacen,
-      'Lote': i.lote,
-      'UMB': i.umb || 'UN',
-      'Libre utilización': i.libre,
-      'Mon.': i.moneda || 'CLP',
-      'Valor libre util.': i.valorLibre,
-      'Trans./Trasl.': i.traslado,
-      'En control calidad': i.calidad,
-      'Valor en insp.cal.': i.valorCalidad,
-      'Stock no libre': i.noLibre,
-      'Bloqueado': i.bloqueado,
-      'Valor stock bloq.': i.valorBloqueado || 0,
-      'Devoluciones': i.devoluciones,
-      'Total Físico': i.total
-    }));
-
-    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
-
-    // Ajuste de ancho de columnas
-    worksheet['!cols'] = [
-      { wch: 14 }, // Material
-      { wch: 6 },  // Ce.
-      { wch: 6 },  // Alm.
-      { wch: 16 }, // Lote
-      { wch: 6 },  // UMB
-      { wch: 18 }, // Libre utilización
-      { wch: 6 },  // Mon.
-      { wch: 18 }, // Valor libre util.
-      { wch: 14 }, // Trans./Trasl.
-      { wch: 18 }, // En control calidad
-      { wch: 18 }, // Valor en insp.cal.
-      { wch: 14 }, // Stock no libre
-      { wch: 14 }, // Bloqueado
-      { wch: 18 }, // Valor stock bloq.
-      { wch: 14 }, // Devoluciones
-      { wch: 14 }  // Total Físico
-    ];
-
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, `Stock - ${selectedAlmacen}`);
-
     const fileName = `Stock_Almacen_${selectedAlmacen}_${new Date().toISOString().slice(0, 10)}.xlsx`;
-    XLSX.writeFile(workbook, fileName);
+
+    await writeXlsxFile(filteredItems, {
+      sheet: `Stock - ${selectedAlmacen}`,
+      columns: [
+        { header: { value: 'Material', fontWeight: 'bold' }, width: 14, type: String, value: (i) => i.codigoMaterial },
+        { header: { value: 'Ce.', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.centro || '6000' },
+        { header: { value: 'Alm.', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.almacen },
+        { header: { value: 'Lote', fontWeight: 'bold' }, width: 16, type: String, value: (i) => i.lote },
+        { header: { value: 'UMB', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.umb || 'UN' },
+        { header: { value: 'Libre utilización', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.libre },
+        { header: { value: 'Mon.', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.moneda || 'CLP' },
+        { header: { value: 'Valor libre util.', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.valorLibre },
+        { header: { value: 'Trans./Trasl.', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.traslado },
+        { header: { value: 'En control calidad', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.calidad },
+        { header: { value: 'Valor en insp.cal.', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.valorCalidad },
+        { header: { value: 'Stock no libre', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.noLibre },
+        { header: { value: 'Bloqueado', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.bloqueado },
+        { header: { value: 'Valor stock bloq.', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.valorBloqueado || 0 },
+        { header: { value: 'Devoluciones', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.devoluciones },
+        { header: { value: 'Total Físico', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.total }
+      ]
+    }).toFile(fileName);
   };
 
   const nombreAlmacenActual = useMemo(() => {
