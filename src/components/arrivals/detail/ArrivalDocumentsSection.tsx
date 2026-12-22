@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { FileText, Loader2, Eye, X, Download, FileX, RefreshCw } from 'lucide-react';
-import { VISOR_API_URL } from '../../../config/api';
+import { getDocumentFileCandidates } from '../../../config/api';
 import { ArrivalOrder } from '../ArrivalDetailModal';
 import { formatDbDate, formatDbTime } from '../../../utils/dateFormat';
 
@@ -9,41 +9,77 @@ interface ArrivalDocumentsSectionProps {
   documentsMap: Record<string, any[]>;
 }
 
-// Subcomponente con manejo de carga, blob URL y estado visual elegante ante error
 const InlineDocumentViewer: React.FC<{ doc: any }> = ({ doc }) => {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
-
-  const token = typeof window !== 'undefined' ? (localStorage.getItem('cenabast_token') || sessionStorage.getItem('cenabast_token')) : '';
-  const authQuery = token ? `token=${encodeURIComponent(token)}` : '';
-  const fileUrl = `${VISOR_API_URL}/inbound/documents/file/${doc.id}${authQuery ? `?${authQuery}` : ''}`;
-  const downloadUrl = `${VISOR_API_URL}/inbound/documents/file/${doc.id}?download=true${authQuery ? `&${authQuery}` : ''}`;
+  const [resolvedSource, setResolvedSource] = useState<string | null>(null);
+  const [resolvedDownloadUrl, setResolvedDownloadUrl] = useState<string | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
 
   const loadDocument = async () => {
     setLoading(true);
     setErrorMsg(null);
-    try {
-      const response = await fetch(fileUrl);
-      const contentType = response.headers.get('content-type') || '';
+    setResolvedSource(null);
+    setResolvedDownloadUrl(null);
 
-      if (!response.ok || contentType.includes('application/json')) {
-        let message = 'No se ha encontrado el archivo físico en el servidor para esta recepción.';
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+      setBlobUrl(null);
+    }
+
+    const token =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('cenabast_token') || sessionStorage.getItem('cenabast_token')
+        : '';
+
+    const candidates = getDocumentFileCandidates(doc.id, token);
+    let lastErrorMessage = 'No se ha encontrado el archivo físico en el servidor para esta recepción.';
+
+    try {
+      for (const candidate of candidates) {
         try {
-          const json = await response.json();
-          if (json.message) message = json.message;
+          const headers: Record<string, string> = {};
+          if (token) {
+            headers['Authorization'] = `Bearer ${token}`;
+          }
+
+          const response = await fetch(candidate.fileUrl, { headers });
+          const contentType = response.headers.get('content-type') || '';
+
+          if (!response.ok || contentType.includes('application/json')) {
+            if (!candidate.isFallback && contentType.includes('application/json')) {
+              try {
+                const json = await response.json();
+                if (json.message) lastErrorMessage = json.message;
+              } catch {
+                // Ignorar error de parsing json
+              }
+            }
+            continue;
+          }
+
+          const blob = await response.blob();
+          const objectUrl = URL.createObjectURL(blob);
+          blobUrlRef.current = objectUrl;
+          setBlobUrl(objectUrl);
+
+          const proxySourceHeader = response.headers.get('x-document-source');
+          if (candidate.isFallback) {
+            setResolvedSource(candidate.label);
+          } else if (proxySourceHeader) {
+            setResolvedSource(proxySourceHeader);
+          }
+          setResolvedDownloadUrl(candidate.downloadUrl);
+          return;
         } catch {
-          // Ignorar error de parsing json
+          // Intentar siguiente URL de respaldo (Dev / QA)
+          continue;
         }
-        setErrorMsg(message);
-        return;
       }
 
-      const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      setBlobUrl(objectUrl);
-    } catch (err: any) {
-      setErrorMsg('Ocurrió un problema de comunicación al intentar descargar la vista previa.');
+      setErrorMsg(lastErrorMessage);
     } finally {
       setLoading(false);
     }
@@ -52,89 +88,88 @@ const InlineDocumentViewer: React.FC<{ doc: any }> = ({ doc }) => {
   useEffect(() => {
     loadDocument();
     return () => {
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
     };
   }, [doc.id]);
 
-  const isImage = ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes((doc.extensionArchivo || '').toLowerCase());
+  const isImage = ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(
+    (doc.extensionArchivo || '').toLowerCase()
+  );
 
   return (
-    <div style={{ marginTop: '12px', border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#f8fafc', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-      {/* Barra superior de la vista previa */}
-      <div style={{ padding: '10px 16px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'white' }}>
-        <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Eye size={15} color="#2563eb" /> Vista Previa del Documento
+    <div className="mt-3 border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+      {/* Barra superior de vista previa */}
+      <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white flex items-center justify-between gap-2 flex-wrap">
+        <div className="text-xs font-semibold text-slate-900 inline-flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5">
+            <Eye size={14} className="text-blue-600" />
+            Vista previa del documento
+          </span>
+          {resolvedSource && !loading && !errorMsg && (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+              Origen: {resolvedSource}
+            </span>
+          )}
         </div>
-        {!errorMsg && !loading && (
-          <a href={downloadUrl} download style={{ textDecoration: 'none', background: 'white', border: '1px solid #cbd5e1', padding: '5px 12px', borderRadius: '6px', cursor: 'pointer', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', fontWeight: 600, transition: 'all 0.2s' }}>
-            <Download size={14} /> DESCARGAR
+        {!errorMsg && !loading && (blobUrl || resolvedDownloadUrl) && (
+          <a
+            href={blobUrl || resolvedDownloadUrl || '#'}
+            download={doc.nombreArchivo || `documento-${doc.id}`}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors no-underline"
+          >
+            <Download size={13} />
+            Descargar
           </a>
         )}
       </div>
 
       {/* Contenedor central */}
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '420px', backgroundColor: '#f1f5f9', padding: '20px' }}>
+      <div className="flex justify-center items-center min-h-[380px] bg-slate-100/80 p-4">
         {loading ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', color: '#64748b' }}>
-            <Loader2 size={32} className="animate-spin" color="#2563eb" />
-            <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>Cargando documento digital...</span>
+          <div className="flex flex-col items-center gap-2.5 text-slate-500">
+            <Loader2 size={28} className="animate-spin text-blue-600" />
+            <span className="text-xs font-medium">Cargando documento digital...</span>
           </div>
         ) : errorMsg ? (
-          <div style={{ background: 'white', border: '1px solid #fee2e2', borderRadius: '16px', padding: '36px 32px', maxWidth: '440px', width: '100%', textAlign: 'center', boxShadow: '0 10px 25px -5px rgba(239, 68, 68, 0.08), 0 8px 10px -6px rgba(239, 68, 68, 0.04)' }}>
-            {/* Icono central con halo suave */}
-            <div style={{ width: '68px', height: '68px', borderRadius: '50%', background: '#fef2f2', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px', border: '1.5px solid #fee2e2', boxShadow: '0 0 0 6px #fff5f5' }}>
-              <FileX size={34} color="#ef4444" strokeWidth={2.2} />
+          <div className="bg-white border border-rose-200 rounded-2xl p-6 max-w-md w-full text-center shadow-xs">
+            <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-200 text-rose-500 flex items-center justify-center mx-auto mb-3">
+              <FileX size={24} />
             </div>
-
-            <h4 style={{ margin: '0 0 8px 0', fontSize: '1.05rem', fontWeight: 700, color: '#0f172a', letterSpacing: '-0.01em' }}>
-              Archivo no disponible
-            </h4>
-
-            <p style={{ margin: '0 0 20px 0', fontSize: '0.85rem', color: '#64748b', lineHeight: 1.55, maxWidth: '340px', marginLeft: 'auto', marginRight: 'auto' }}>
-              No se ha encontrado el archivo físico en el almacenamiento para esta recepción.
-            </p>
-
-            {/* Badges / Chips centrados y ordenados */}
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '24px' }}>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '20px', padding: '5px 12px', fontSize: '0.78rem', color: '#334155', fontWeight: 500 }}>
-                <FileText size={13} color="#64748b" />
-                <span>{doc.nombreArchivo}</span>
-              </div>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '20px', padding: '5px 12px', fontSize: '0.78rem', color: '#334155', fontWeight: 500 }}>
-                <span style={{ color: '#0f172a', fontWeight: 600 }}>{doc.tipoDocumento || 'FACTURA'}</span>
-                {doc.numeroFactura && <span style={{ color: '#64748b' }}>• Factura: {doc.numeroFactura}</span>}
-              </div>
+            <h4 className="text-sm font-bold text-slate-900 mb-1">Archivo no disponible</h4>
+            <p className="text-xs text-slate-500 leading-relaxed mb-4">{errorMsg}</p>
+            <div className="flex flex-wrap justify-center gap-1.5 mb-4">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-50 border border-slate-200 text-slate-700">
+                <FileText size={12} className="text-slate-400" />
+                {doc.nombreArchivo}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-50 border border-slate-200 text-slate-700">
+                {doc.tipoDocumento || 'FACTURA'}
+                {doc.numeroFactura && ` · #${doc.numeroFactura}`}
+              </span>
             </div>
-
-            {/* Botón de acción centrado */}
-            <div style={{ display: 'flex', justifyContent: 'center' }}>
-              <button
-                onClick={loadDocument}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', background: '#f8fafc', border: '1px solid #cbd5e1', padding: '8px 18px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 600, color: '#334155', cursor: 'pointer', transition: 'all 0.2s', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}
-                onMouseOver={(e) => {
-                  e.currentTarget.style.background = '#f1f5f9';
-                  e.currentTarget.style.borderColor = '#94a3b8';
-                }}
-                onMouseOut={(e) => {
-                  e.currentTarget.style.background = '#f8fafc';
-                  e.currentTarget.style.borderColor = '#cbd5e1';
-                }}
-              >
-                <RefreshCw size={14} color="#64748b" /> Reintentar lectura
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={loadDocument}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-50 border border-slate-300 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <RefreshCw size={13} className="text-slate-500" />
+              Reintentar lectura
+            </button>
           </div>
         ) : blobUrl ? (
           isImage ? (
-            <img 
-              src={blobUrl} 
+            <img
+              src={blobUrl}
               alt={`Documento ${doc.nombreArchivo}`}
-              style={{ maxWidth: '100%', maxHeight: '600px', objectFit: 'contain', display: 'block', margin: '0 auto', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)', borderRadius: '6px' }}
+              className="max-w-full max-h-[540px] object-contain mx-auto rounded-lg shadow-sm"
             />
           ) : (
-            <iframe 
-              src={blobUrl} 
-              style={{ width: '100%', height: '600px', border: 'none', display: 'block', backgroundColor: 'white', borderRadius: '6px' }} 
+            <iframe
+              src={blobUrl}
+              className="w-full h-[540px] border-0 bg-white rounded-lg"
               title={`Documento ${doc.nombreArchivo}`}
             />
           )
@@ -150,8 +185,7 @@ export const ArrivalDocumentsSection: React.FC<ArrivalDocumentsSectionProps> = (
 }) => {
   const [viewingDocId, setViewingDocId] = useState<number | null>(null);
 
-  // Deduplicar líneas por Pedido de Compra para evitar tarjetas repetidas en recepciones con múltiples posiciones
-  const uniquePoLines = React.useMemo(() => {
+  const uniquePoLines = useMemo(() => {
     const map = new Map<string, ArrivalOrder>();
     for (const line of lines) {
       const k = `${line.poNumber}-${line.id}`;
@@ -162,97 +196,166 @@ export const ArrivalDocumentsSection: React.FC<ArrivalDocumentsSectionProps> = (
     return Array.from(map.values());
   }, [lines]);
 
+  const totalDocs = useMemo(() => {
+    const ids = new Set<number>();
+    uniquePoLines.forEach((line) => {
+      const rawDocs = documentsMap[`${line.poNumber}-${line.id}`] || [];
+      rawDocs.forEach((d: any) => ids.add(d.id));
+    });
+    return ids.size;
+  }, [uniquePoLines, documentsMap]);
+
   return (
-    <>
-      <div 
-        className="panel-section-title" 
-        style={{ textAlign: 'center', fontSize: '0.85rem', fontWeight: 600, color: '#475569', letterSpacing: '1px', marginBottom: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-      >
-        <FileText size={16} />
-        DOCUMENTOS ADJUNTOS
+    <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      {/* Cabecera de bloque */}
+      <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-5 h-5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold inline-flex items-center justify-center shrink-0">
+            3
+          </span>
+          <h3 className="text-[13px] font-semibold text-slate-900 truncate">
+            Documentos adjuntos
+          </h3>
+        </div>
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+          {totalDocs === 0 ? 'Sin PDF' : totalDocs === 1 ? '1 archivo' : `${totalDocs} archivos`}
+        </span>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
-        {uniquePoLines.flatMap(line => {
+      {/* Lista de documentos */}
+      <div className="p-4 space-y-2.5">
+        {uniquePoLines.flatMap((line) => {
           const key = `${line.poNumber}-${line.id}`;
           const rawDocs = documentsMap[key] || [];
           const docs = Array.from(new Map(rawDocs.map((d: any) => [d.id, d])).values());
-          
+
           if (docs.length === 0) {
-            const hasFactura = line.numeroFactura && line.numeroFactura !== '-';
+            const hasFactura = Boolean(line.numeroFactura && line.numeroFactura !== '-');
             return (
-              <div 
-                key={`no-doc-${line.poNumber}-${line.id}`} 
-                style={{ 
-                  padding: '24px 20px', 
-                  background: hasFactura ? '#fffbeb' : '#f8fafc', 
-                  borderRadius: '12px', 
-                  border: hasFactura ? '1px dashed #fcd34d' : '1px dashed #cbd5e1', 
-                  textAlign: 'center',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.02)'
-                }}
+              <div
+                key={`no-doc-${line.poNumber}-${line.id}`}
+                className={`px-4 py-3.5 rounded-xl border border-dashed flex items-center justify-between gap-3 ${
+                  hasFactura
+                    ? 'bg-amber-50/70 border-amber-300'
+                    : 'bg-slate-50 border-slate-300'
+                }`}
               >
-                <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'white', border: `1px solid ${hasFactura ? '#fde68a' : '#e2e8f0'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-                  <FileText size={18} color={hasFactura ? '#d97706' : '#94a3b8'} />
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 bg-white ${
+                      hasFactura
+                        ? 'border-amber-200 text-amber-600'
+                        : 'border-slate-200 text-slate-400'
+                    }`}
+                  >
+                    <FileText size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <div
+                      className={`text-xs font-semibold ${
+                        hasFactura ? 'text-amber-900' : 'text-slate-700'
+                      }`}
+                    >
+                      {hasFactura
+                        ? `Factura informada #${line.numeroFactura} sin PDF adjunto`
+                        : 'Sin documentos adjuntos'}
+                    </div>
+                    <div
+                      className={`text-[11.5px] mt-0.5 ${
+                        hasFactura ? 'text-amber-700' : 'text-slate-500'
+                      }`}
+                    >
+                      {hasFactura ? (
+                        <>
+                          Aún no se ha cargado el respaldo digital para el pedido{' '}
+                          <span className="!font-mono font-semibold">#{line.poNumber}</span>.
+                        </>
+                      ) : (
+                        <>
+                          No hay facturas digitales cargadas para el pedido{' '}
+                          <span className="!font-mono font-semibold">#{line.poNumber}</span>.
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: hasFactura ? '#92400e' : '#334155', marginBottom: '4px' }}>
-                  {hasFactura ? `Factura Informada por el OL: ${line.numeroFactura}` : 'Sin documentos adjuntos'}
-                </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                  {hasFactura ? (
-                    <>⏳ Pendiente de adjuntar archivo digital (PDF) para el pedido de compra <strong style={{ color: '#0f172a' }}>#{line.poNumber}</strong></>
-                  ) : (
-                    <>No se han encontrado registros de facturas para el pedido de compra <strong style={{ color: '#0f172a' }}>#{line.poNumber}</strong></>
-                  )}
-                </div>
+                {hasFactura && (
+                  <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100/80 text-amber-800 border border-amber-200">
+                    Pendiente PDF
+                  </span>
+                )}
               </div>
             );
           }
+
           return docs.map((doc: any) => {
+            const isViewing = viewingDocId === doc.id;
+            const fechaStr = doc.fechaSubida ? formatDbDate(doc.fechaSubida) : '-';
+            const horaStr = doc.fechaSubida ? formatDbTime(doc.fechaSubida) : '';
+
             return (
-              <div key={doc.id} style={{ display: 'flex', flexDirection: 'column', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 16px', background: 'white' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div style={{ background: '#eff6ff', padding: '8px', borderRadius: '6px', color: '#2563eb' }}>
-                      <FileText size={18} />
+              <div
+                key={doc.id}
+                className="border border-slate-200 rounded-xl p-3 bg-white"
+              >
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                      <FileText size={17} />
                     </div>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.85rem', color: '#0f172a' }}>{doc.nombreArchivo}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                        Tipo: <strong>{doc.tipoDocumento || 'ADJUNTO'}</strong>
-                        {doc.numeroFactura && <> | Factura: <strong style={{ color: '#1e293b' }}>{doc.numeroFactura}</strong></>}
-                        {' '}| Subido el: {(() => {
-                          if (!doc.fechaSubida) return '-';
-                          const fechaStr = formatDbDate(doc.fechaSubida);
-                          const horaStr = formatDbTime(doc.fechaSubida);
-                          return horaStr ? `${fechaStr} a las ${horaStr} hrs` : fechaStr;
-                        })()}
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold text-slate-900 truncate">
+                        {doc.nombreArchivo}
+                      </div>
+                      <div className="text-[11.5px] text-slate-500 mt-0.5">
+                        <span className="font-medium text-slate-700">
+                          {doc.tipoDocumento || 'ADJUNTO'}
+                        </span>
+                        {doc.numeroFactura && (
+                          <>
+                            {' · '}Factura{' '}
+                            <span className="!font-mono font-semibold text-slate-800">
+                              {doc.numeroFactura}
+                            </span>
+                          </>
+                        )}
+                        {' · '}Subido el{' '}
+                        <span className="!font-mono">
+                          {horaStr ? `${fechaStr} · ${horaStr} hrs` : fechaStr}
+                        </span>
                       </div>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <button 
-                      onClick={() => viewingDocId === doc.id ? setViewingDocId(null) : setViewingDocId(doc.id)} 
-                      style={{ display: 'flex', alignItems: 'center', gap: '6px', background: viewingDocId === doc.id ? '#f1f5f9' : 'white', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, color: '#2563eb', transition: 'all 0.2s' }}
-                    >
-                      {viewingDocId === doc.id ? <><X size={16} /> CERRAR VISTA</> : <><Eye size={16} /> VER DOCUMENTO</>}
-                    </button>
-                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setViewingDocId(isViewing ? null : doc.id)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      isViewing
+                        ? 'bg-slate-100 border-slate-300 text-slate-800 hover:bg-slate-200/70'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    {isViewing ? (
+                      <>
+                        <X size={14} />
+                        Cerrar vista
+                      </>
+                    ) : (
+                      <>
+                        <Eye size={14} />
+                        Ver documento
+                      </>
+                    )}
+                  </button>
                 </div>
-                
-                {/* VISOR INLINE ELEGANTE CON MANEJO DE ERROR Y LOADER */}
-                {viewingDocId === doc.id && (
-                  <InlineDocumentViewer doc={doc} />
-                )}
+
+                {isViewing && <InlineDocumentViewer doc={doc} />}
               </div>
             );
           });
         })}
       </div>
-    </>
+    </section>
   );
 };
