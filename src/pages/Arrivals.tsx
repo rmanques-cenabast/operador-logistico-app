@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { Building2, Truck, RefreshCw } from 'lucide-react';
 import Header from '../components/Header';
 import { useAuth } from '../contexts/AuthContext';
 import { ArrivalOrder, ArrivalDetailModal } from '../components/arrivals/ArrivalDetailModal';
@@ -7,6 +8,7 @@ import { ArrivalsTable } from '../components/arrivals/ArrivalsTable';
 import { ArrivalsService, PaginatedReceivedOrders } from '../services/arrivals.service';
 import { usePolling } from '../hooks/usePolling';
 import { useDebounce } from '../hooks/useDebounce';
+import '../components/inbound/inboundWorkspace.css';
 
 const Arrivals: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState('TODOS');
@@ -22,6 +24,7 @@ const Arrivals: React.FC = () => {
   const [documentsMap, setDocumentsMap] = useState<Record<string, any[]>>({});
   const [dbProviders, setDbProviders] = useState<string[]>([]);
   const [reprocessingId, setReprocessingId] = useState<number | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Cargar lista de proveedores desde la base de datos
   useEffect(() => {
@@ -146,25 +149,84 @@ const Arrivals: React.FC = () => {
     }
   };
 
+  const hasActiveFilters =
+    searchTerm.trim() !== '' ||
+    filterProvider !== 'TODOS' ||
+    filterStatus !== 'TODOS' ||
+    filterFacturaStatus !== 'TODOS';
+
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setFilterProvider('TODOS');
+    setFilterStatus('TODOS');
+    setFilterFacturaStatus('TODOS');
+    setCurrentPage(1);
+  };
+
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await refreshOrders();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   return (
     <>
       <Header showSearch={false} />
-      <div className="flex flex-col min-h-[calc(100vh-64px)] bg-slate-50 w-full">
-        <main className="px-8 py-6 w-full flex-1">
-          
+      <div
+        className="inb-workspace flex flex-col min-h-[calc(100vh-64px)] bg-slate-50 w-full"
+        data-linea={lineaNegocio}
+      >
+        <main className="px-6 py-5 w-full flex-1 space-y-5">
           {/* Header de Página */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-                RECEPCIÓN DE MERCANCÍA
-              </h2>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
+                  Recepción de mercancía
+                </h1>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                    lineaNegocio === 'FP'
+                      ? 'bg-blue-50 text-blue-700 border-blue-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}
+                >
+                  {lineaNegocio === 'FP' ? (
+                    <Building2 size={11} aria-hidden="true" />
+                  ) : (
+                    <Truck size={11} aria-hidden="true" />
+                  )}
+                  {lineaNegocioLabel}
+                </span>
+              </div>
+              <p className="text-sm text-slate-500 mt-0.5">
+                Seguimiento de recepciones confirmadas, anexos de factura y sincronización con SAP.
+              </p>
             </div>
-          </div>
 
-
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleManualRefresh}
+                disabled={isRefreshing || isLoading}
+                className="inb-focus inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                title="Actualizar recepciones"
+              >
+                <RefreshCw
+                  size={14}
+                  aria-hidden="true"
+                  className={isRefreshing || isLoading ? 'animate-spin' : ''}
+                />
+                <span>Refrescar</span>
+              </button>
+            </div>
+          </header>
 
           {/* Filtros */}
-          <ArrivalsFilters 
+          <ArrivalsFilters
             searchTerm={searchTerm}
             onSearchChange={setSearchTerm}
             filterProvider={filterProvider}
@@ -174,10 +236,11 @@ const Arrivals: React.FC = () => {
             filterFacturaStatus={filterFacturaStatus}
             onFacturaStatusChange={setFilterFacturaStatus}
             providers={uniqueProviders}
+            onResetFilters={handleResetFilters}
           />
 
           {/* Tabla */}
-          <ArrivalsTable 
+          <ArrivalsTable
             orders={orders}
             isLoading={isLoading && orders.length === 0}
             onOpenDetail={handleOpenDetail}
@@ -187,6 +250,9 @@ const Arrivals: React.FC = () => {
             onPageChange={setCurrentPage}
             totalPages={pagination.totalPages}
             totalItems={pagination.totalItems}
+            pageSize={pagination.limit}
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={handleResetFilters}
           />
         </main>
 
