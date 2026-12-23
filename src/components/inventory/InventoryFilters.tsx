@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, RefreshCw } from 'lucide-react';
+import { Search, RefreshCw, X, RotateCcw } from 'lucide-react';
 import { WAREHOUSES_INTERMEDIACION, WAREHOUSES_FARMACIAS } from '../../constants/warehouses';
 
 interface InventoryFiltersProps {
@@ -22,6 +22,7 @@ interface InventoryFiltersProps {
   mermasFechaHasta: string;
   setMermasFechaHasta: (val: string) => void;
   fetchAdjustments: (silent?: boolean) => void;
+  loading?: boolean;
 }
 
 export const InventoryFilters: React.FC<InventoryFiltersProps> = ({
@@ -43,51 +44,90 @@ export const InventoryFilters: React.FC<InventoryFiltersProps> = ({
   setMermasFechaDesde,
   mermasFechaHasta,
   setMermasFechaHasta,
-  fetchAdjustments
+  fetchAdjustments,
+  loading = false
 }) => {
   const warehousesList = lineaNegocio === 'INT' ? WAREHOUSES_INTERMEDIACION : WAREHOUSES_FARMACIAS;
+  const isInt = lineaNegocio === 'INT';
+
+  const hasActiveFilters =
+    searchTerm.trim() !== '' ||
+    (Boolean(setSelectedAlmacen) && Boolean(selectedAlmacen) && selectedAlmacen !== 'TODOS') ||
+    (activeTab === 'generales' && selectedTipoMov !== 'TODOS') ||
+    selectedTipoStock !== 'TODOS' ||
+    Boolean(mermasFechaDesde || mermasFechaHasta || inputFechaDesde || inputFechaHasta);
+
+  const handleClearAll = () => {
+    setSearchTerm('');
+    if (setSelectedAlmacen) setSelectedAlmacen('TODOS');
+    setSelectedTipoMov('TODOS');
+    setSelectedTipoStock('TODOS');
+    if (activeTab === 'mermas') {
+      setInputFechaDesde('');
+      setInputFechaHasta('');
+      setMermasFechaDesde('');
+      setMermasFechaHasta('');
+    }
+  };
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'white', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '16px', gap: '16px', boxShadow: '0 1px 2px rgba(0,0,0,0.02)' }}>
-      <div className="search-bar" style={{ width: '100%', maxWidth: '340px', position: 'relative' }}>
-        <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+    <section
+      aria-label="Filtros de movimientos de inventario"
+      className="bg-white px-4 py-3 rounded-xl border border-slate-200/90 shadow-sm flex flex-wrap gap-3 items-center justify-between"
+    >
+      {/* Buscador principal */}
+      <div className="relative flex-1 min-w-[240px]">
+        <label htmlFor="inv-search" className="sr-only">
+          Buscar folio, material, lote o documento SAP
+        </label>
+        <Search
+          size={15}
+          aria-hidden="true"
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+        />
         <input
+          id="inv-search"
           type="text"
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="BUSCAR FOLIO, ZCEN, LOTE, DOC. SAP..."
-          style={{ width: '100%', padding: '8px 12px 8px 36px', border: '1px solid var(--border-color)', background: 'var(--app-bg)', borderRadius: '6px', fontSize: '0.85rem', outline: 'none', transition: 'all 0.2s' }}
-          onFocus={(e) => { e.currentTarget.style.background = 'white'; e.currentTarget.style.borderColor = 'var(--primary-main)'; }}
-          onBlur={(e) => { e.currentTarget.style.background = 'var(--app-bg)'; e.currentTarget.style.borderColor = 'var(--border-color)'; }}
+          placeholder="Buscar folio, material, lote o doc. SAP..."
+          className="inv-focus w-full h-9 pl-9 pr-8 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-600 transition-colors"
         />
+        {searchTerm && (
+          <button
+            type="button"
+            onClick={() => setSearchTerm('')}
+            aria-label="Limpiar búsqueda"
+            className="inv-focus absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 rounded cursor-pointer"
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
-      <div className="filters" style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-
+      {/* Filtros y acciones */}
+      <div className="flex flex-wrap items-center gap-2.5">
         {setSelectedAlmacen && (
-          <div className="filter-item" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
-            ALMACÉN:
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="inv-almacen" className="text-xs font-medium text-slate-500 whitespace-nowrap">
+              Almacén
+            </label>
             <select
+              id="inv-almacen"
               value={selectedAlmacen || 'TODOS'}
               onChange={(e) => setSelectedAlmacen(e.target.value)}
-              className="filter-select"
-              style={{
-                padding: '6px 10px',
-                border: selectedAlmacen && selectedAlmacen !== 'TODOS' ? '1px solid #10b981' : '1px solid var(--border-color)',
-                borderRadius: '4px',
-                background: selectedAlmacen && selectedAlmacen !== 'TODOS' ? '#ecfdf5' : 'var(--app-bg)',
-                color: selectedAlmacen && selectedAlmacen !== 'TODOS' ? '#047857' : 'inherit',
-                fontWeight: selectedAlmacen && selectedAlmacen !== 'TODOS' ? 700 : 500,
-                fontSize: '0.8rem',
-                outline: 'none',
-                cursor: 'pointer',
-                maxWidth: '280px'
-              }}
+              className={`inv-focus h-9 max-w-[240px] border text-xs font-semibold rounded-lg px-2.5 cursor-pointer transition-colors ${
+                selectedAlmacen && selectedAlmacen !== 'TODOS'
+                  ? isInt
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                    : 'bg-blue-50 border-blue-400 text-blue-800'
+                  : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200 text-slate-800 focus:bg-white focus:border-blue-600'
+              }`}
             >
               <option value="TODOS">
-                {lineaNegocio === 'INT' ? 'TODOS LOS ALMACENES (6001 - 6015)' : 'TODOS LOS ALMACENES (6101 - 6115)'}
+                {isInt ? 'Todos (6001 - 6015)' : 'Todos (6101 - 6115)'}
               </option>
-              {warehousesList.map(w => (
+              {warehousesList.map((w) => (
                 <option key={w.code} value={w.code}>
                   {w.code} - {w.name}
                 </option>
@@ -97,68 +137,116 @@ export const InventoryFilters: React.FC<InventoryFiltersProps> = ({
         )}
 
         {activeTab === 'generales' && (
-          <div className="filter-item" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
-            OPERACIÓN SAP:
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="inv-operacion" className="text-xs font-medium text-slate-500 whitespace-nowrap">
+              Operación
+            </label>
             <select
+              id="inv-operacion"
               value={selectedTipoMov}
               onChange={(e) => setSelectedTipoMov(e.target.value)}
-              className="filter-select"
-              style={{ padding: '6px 10px', border: '1px solid var(--border-color)', borderRadius: '4px', background: 'var(--app-bg)', fontSize: '0.8rem', outline: 'none', cursor: 'pointer' }}
+              className={`inv-focus h-9 border text-xs font-medium rounded-lg px-2.5 cursor-pointer transition-colors ${
+                selectedTipoMov !== 'TODOS'
+                  ? 'bg-blue-50 border-blue-400 text-blue-800 font-semibold'
+                  : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200 text-slate-800 focus:bg-white focus:border-blue-600'
+              }`}
             >
-              <option value="TODOS">TODAS LAS OPERACIONES</option>
-              <option value="311">TRASPASOS (311)</option>
-              <option value="555">MERMAS / DESGUACE (555)</option>
-              <option value="711">FALTANTE CONTEO (711)</option>
-              <option value="712">SOBRANTE CONTEO (712)</option>
-              <option value="331">MUESTREO ISP (331)</option>
-              <option value="511">ENTRADA SIN OC (511)</option>
+              <option value="TODOS">Todas las operaciones</option>
+              <option value="311">Traspasos (311)</option>
+              <option value="555">Mermas / Desguace (555)</option>
+              <option value="711">Faltante conteo (711)</option>
+              <option value="712">Sobrante conteo (712)</option>
+              <option value="331">Muestreo ISP (331)</option>
+              <option value="511">Entrada sin OC (511)</option>
             </select>
           </div>
         )}
 
         {activeTab === 'mermas' && (
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-muted)' }}>DESDE:</span>
-            <input type="date" value={inputFechaDesde} onChange={(e) => setInputFechaDesde(e.target.value)} style={{ padding: '4px 8px', border: '1px solid var(--border-color)', borderRadius: '4px', fontSize: '0.8rem', background: 'white', outline: 'none' }} />
-            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-muted)' }}>HASTA:</span>
-            <input type="date" value={inputFechaHasta} onChange={(e) => setInputFechaHasta(e.target.value)} style={{ padding: '4px 8px', border: '1px solid var(--border-color)', borderRadius: '4px', fontSize: '0.8rem', background: 'white', outline: 'none' }} />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="inv-fecha-desde" className="text-xs font-medium text-slate-500">
+                Desde
+              </label>
+              <input
+                id="inv-fecha-desde"
+                type="date"
+                value={inputFechaDesde}
+                onChange={(e) => setInputFechaDesde(e.target.value)}
+                className="inv-focus h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs text-slate-800 inv-mono"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="inv-fecha-hasta" className="text-xs font-medium text-slate-500">
+                Hasta
+              </label>
+              <input
+                id="inv-fecha-hasta"
+                type="date"
+                value={inputFechaHasta}
+                onChange={(e) => setInputFechaHasta(e.target.value)}
+                className="inv-focus h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs text-slate-800 inv-mono"
+              />
+            </div>
             <button
-              onClick={() => { setMermasFechaDesde(inputFechaDesde); setMermasFechaHasta(inputFechaHasta); }}
-              style={{ background: 'var(--primary-main)', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer' }}
+              type="button"
+              onClick={() => {
+                setMermasFechaDesde(inputFechaDesde);
+                setMermasFechaHasta(inputFechaHasta);
+              }}
+              className="inv-btn-primary inv-focus h-9 px-3 rounded-lg text-xs font-semibold shadow-sm cursor-pointer whitespace-nowrap"
             >
-              FILTRAR
+              Filtrar
             </button>
-            {(mermasFechaDesde || mermasFechaHasta || inputFechaDesde || inputFechaHasta) && (
-              <button onClick={() => { setInputFechaDesde(''); setInputFechaHasta(''); setMermasFechaDesde(''); setMermasFechaHasta(''); }} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', padding: '0 4px' }}>LIMPIAR</button>
-            )}
           </div>
         )}
 
-        <div className="filter-item" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
-          TIPO STOCK:
+        <div className="flex items-center gap-1.5">
+          <label htmlFor="inv-tipo-stock" className="text-xs font-medium text-slate-500 whitespace-nowrap">
+            Tipo stock
+          </label>
           <select
+            id="inv-tipo-stock"
             value={selectedTipoStock}
             onChange={(e) => setSelectedTipoStock(e.target.value)}
-            className="filter-select"
-            style={{ padding: '6px 10px', border: '1px solid var(--border-color)', borderRadius: '4px', background: 'var(--app-bg)', fontSize: '0.8rem', outline: 'none', cursor: 'pointer' }}
+            className={`inv-focus h-9 border text-xs font-medium rounded-lg px-2.5 cursor-pointer transition-colors ${
+              selectedTipoStock !== 'TODOS'
+                ? 'bg-blue-50 border-blue-400 text-blue-800 font-semibold'
+                : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200 text-slate-800 focus:bg-white focus:border-blue-600'
+            }`}
           >
-            <option value="TODOS">TODOS</option>
-            <option value="L.UTILIZACION">LIBRE UTILIZACIÓN</option>
-            <option value="C.CALIDAD">CONTROL CALIDAD</option>
-            <option value="BLOQUEADO">BLOQUEADO</option>
+            <option value="TODOS">Todos los estados</option>
+            <option value="L.UTILIZACION">Libre utilización</option>
+            <option value="C.CALIDAD">Control calidad</option>
+            <option value="BLOQUEADO">Bloqueado</option>
           </select>
         </div>
 
-        <div style={{ width: '1px', height: '24px', background: 'var(--border-color)', margin: '0 8px' }}></div>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={handleClearAll}
+            className="inv-focus inline-flex items-center gap-1.5 px-2.5 h-9 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+          >
+            <RotateCcw size={13} aria-hidden="true" />
+            Limpiar
+          </button>
+        )}
+
+        <span className="hidden sm:block h-5 w-px bg-slate-200 mx-0.5" aria-hidden="true" />
+
         <button
+          type="button"
           onClick={() => fetchAdjustments(false)}
-          className="btn"
-          title="RECARGAR DATOS"
-          style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '6px', background: 'white', border: '1px solid var(--border-color)', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)' }}
+          disabled={loading}
+          aria-busy={loading}
+          title="Recargar movimientos de inventario"
+          className="inv-focus inline-flex items-center gap-1.5 px-3 h-9 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
         >
-          <RefreshCw size={14} /> REFRESCAR
+          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+          Refrescar
         </button>
       </div>
-    </div>
+    </section>
   );
 };

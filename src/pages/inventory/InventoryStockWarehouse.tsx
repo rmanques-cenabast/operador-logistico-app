@@ -1,20 +1,22 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Header from '../../components/Header';
 import { VISOR_API_URL, getApiHeaders } from '../../config/api';
+import { useAuth } from '../../contexts/AuthContext';
 import writeXlsxFile from 'write-excel-file/browser';
-import { 
-  Warehouse, 
-  Search, 
-  RefreshCw, 
-  Download, 
-  Layers, 
-  PackageCheck, 
-  AlertTriangle, 
-  ShieldAlert, 
-  SlidersHorizontal,
-  Filter,
+import {
+  Warehouse,
+  Search,
+  RefreshCw,
+  Download,
+  Layers,
+  PackageCheck,
+  AlertTriangle,
+  ShieldAlert,
+  RotateCcw,
+  Clock,
   X
 } from 'lucide-react';
+import '../../components/inventory/stockWarehouse.css';
 
 interface StockItem {
   codigoMaterial: string;
@@ -64,11 +66,13 @@ const TIPOS_STOCK = [
 ];
 
 const InventoryStockWarehouse: React.FC = () => {
+  const { lineaNegocio } = useAuth();
   const [selectedAlmacen, setSelectedAlmacen] = useState<string>('6101');
   const [selectedStockType, setSelectedStockType] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [items, setItems] = useState<StockItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [exporting, setExporting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
 
@@ -112,7 +116,6 @@ const InventoryStockWarehouse: React.FC = () => {
   const filteredItems = useMemo(() => {
     let result = searchedItems;
 
-    // Filtro por tipo de stock
     if (selectedStockType === 'LIBRE') {
       result = result.filter(item => item.libre > 0);
     } else if (selectedStockType === 'CALIDAD') {
@@ -142,7 +145,7 @@ const InventoryStockWarehouse: React.FC = () => {
         acc.totalValorCalidad += item.valorCalidad;
         acc.totalNoLibre += item.noLibre;
         acc.totalBloqueado += item.bloqueado;
-        acc.totalValorBloqueado += (item.valorBloqueado || 0);
+        acc.totalValorBloqueado += item.valorBloqueado || 0;
         acc.totalDevoluciones += item.devoluciones;
         acc.totalGeneral += item.total;
         return acc;
@@ -169,7 +172,7 @@ const InventoryStockWarehouse: React.FC = () => {
       (acc, item) => {
         acc.totalValorLibre += item.valorLibre;
         acc.totalValorCalidad += item.valorCalidad;
-        acc.totalValorBloqueado += (item.valorBloqueado || 0);
+        acc.totalValorBloqueado += item.valorBloqueado || 0;
         return acc;
       },
       {
@@ -181,31 +184,36 @@ const InventoryStockWarehouse: React.FC = () => {
   }, [filteredItems]);
 
   const exportToXLSX = async () => {
-    if (filteredItems.length === 0) return;
+    if (filteredItems.length === 0 || exporting) return;
 
-    const fileName = `Stock_Almacen_${selectedAlmacen}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    setExporting(true);
+    try {
+      const fileName = `Stock_Almacen_${selectedAlmacen}_${new Date().toISOString().slice(0, 10)}.xlsx`;
 
-    await writeXlsxFile(filteredItems, {
-      sheet: `Stock - ${selectedAlmacen}`,
-      columns: [
-        { header: { value: 'Material', fontWeight: 'bold' }, width: 14, type: String, value: (i) => i.codigoMaterial },
-        { header: { value: 'Ce.', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.centro || '6000' },
-        { header: { value: 'Alm.', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.almacen },
-        { header: { value: 'Lote', fontWeight: 'bold' }, width: 16, type: String, value: (i) => i.lote },
-        { header: { value: 'UMB', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.umb || 'UN' },
-        { header: { value: 'Libre utilización', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.libre },
-        { header: { value: 'Mon.', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.moneda || 'CLP' },
-        { header: { value: 'Valor libre util.', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.valorLibre },
-        { header: { value: 'Trans./Trasl.', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.traslado },
-        { header: { value: 'En control calidad', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.calidad },
-        { header: { value: 'Valor en insp.cal.', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.valorCalidad },
-        { header: { value: 'Stock no libre', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.noLibre },
-        { header: { value: 'Bloqueado', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.bloqueado },
-        { header: { value: 'Valor stock bloq.', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.valorBloqueado || 0 },
-        { header: { value: 'Devoluciones', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.devoluciones },
-        { header: { value: 'Total Físico', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.total }
-      ]
-    }).toFile(fileName);
+      await writeXlsxFile(filteredItems, {
+        sheet: `Stock - ${selectedAlmacen}`,
+        columns: [
+          { header: { value: 'Material', fontWeight: 'bold' }, width: 14, type: String, value: (i) => i.codigoMaterial },
+          { header: { value: 'Ce.', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.centro || '6000' },
+          { header: { value: 'Alm.', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.almacen },
+          { header: { value: 'Lote', fontWeight: 'bold' }, width: 16, type: String, value: (i) => i.lote },
+          { header: { value: 'UMB', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.umb || 'UN' },
+          { header: { value: 'Libre utilización', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.libre },
+          { header: { value: 'Mon.', fontWeight: 'bold' }, width: 6, type: String, value: (i) => i.moneda || 'CLP' },
+          { header: { value: 'Valor libre util.', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.valorLibre },
+          { header: { value: 'Trans./Trasl.', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.traslado },
+          { header: { value: 'En control calidad', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.calidad },
+          { header: { value: 'Valor en insp.cal.', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.valorCalidad },
+          { header: { value: 'Stock no libre', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.noLibre },
+          { header: { value: 'Bloqueado', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.bloqueado },
+          { header: { value: 'Valor stock bloq.', fontWeight: 'bold' }, width: 18, type: Number, value: (i) => i.valorBloqueado || 0 },
+          { header: { value: 'Devoluciones', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.devoluciones },
+          { header: { value: 'Total Físico', fontWeight: 'bold' }, width: 14, type: Number, value: (i) => i.total }
+        ]
+      }).toFile(fileName);
+    } finally {
+      setExporting(false);
+    }
   };
 
   const nombreAlmacenActual = useMemo(() => {
@@ -213,434 +221,576 @@ const InventoryStockWarehouse: React.FC = () => {
     return match ? match.nombre : `Almacén ${selectedAlmacen}`;
   }, [selectedAlmacen]);
 
+  const hasActiveFilters = selectedStockType !== 'ALL' || searchTerm.trim() !== '';
+
+  const handleClearFilters = () => {
+    setSelectedStockType('ALL');
+    setSearchTerm('');
+  };
+
+  const formattedLastUpdated = `${String(lastUpdated.getHours()).padStart(2, '0')}:${String(
+    lastUpdated.getMinutes()
+  ).padStart(2, '0')}:${String(lastUpdated.getSeconds()).padStart(2, '0')}`;
+
   return (
     <>
       <Header showSearch={false} />
-      <main className="page-content" style={{ padding: '24px 32px' }}>
-        {/* Título y Acciones Superiores */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', flexWrap: 'wrap', gap: '16px' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Warehouse className="text-blue-600" size={28} />
-              <h2 className="page-title" style={{ margin: 0 }}>STOCK POR ALMACÉN MB52</h2>
+      <div
+        className="stock-workspace flex flex-col min-h-[calc(100vh-64px)] bg-slate-50 w-full"
+        data-linea={lineaNegocio}
+      >
+        <main className="px-6 py-5 w-full flex-1 space-y-5">
+          {/* Cabecera limpia alineada con Reportes y Salidas */}
+          <header className="flex flex-wrap items-end justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="text-[22px] font-bold tracking-[-0.02em] text-slate-900 leading-tight">
+                Stock por almacén (MB52)
+              </h1>
+              <p className="text-[13px] text-slate-500 mt-1 leading-snug">
+                Visualización en tiempo real de materiales y saldos por lote desde SAP ERP.
+              </p>
             </div>
-            <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted, #64748b)', fontSize: '14px' }}>
-              Visualización en tiempo real de materiales y saldos por lote
-            </p>
-          </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => fetchStock(selectedAlmacen)}
+                disabled={loading}
+                aria-busy={loading}
+                className="stk-focus inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                title="Refrescar datos desde SAP"
+              >
+                <RefreshCw size={14} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+                {loading ? 'Consultando...' : 'Refrescar'}
+              </button>
+
+              <button
+                type="button"
+                onClick={exportToXLSX}
+                disabled={filteredItems.length === 0 || exporting || loading}
+                aria-busy={exporting}
+                className="stk-btn-primary stk-focus inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg text-xs font-semibold shadow-sm disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                title={filteredItems.length === 0 ? 'No hay lotes para exportar' : 'Descargar tabla en formato Excel (.xlsx)'}
+              >
+                <Download size={14} aria-hidden="true" />
+                {exporting ? 'Exportando...' : 'Exportar XLSX'}
+              </button>
+            </div>
+          </header>
+
+          {/* Tarjetas KPI interactivas (mismos 4 indicadores, accesibles por teclado) */}
+          <section aria-label="Resumen de stock del almacén" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Total lotes */}
             <button
-              onClick={() => fetchStock(selectedAlmacen)}
-              disabled={loading}
-              className="btn btn-secondary"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 16px',
-                borderRadius: '8px',
-                cursor: loading ? 'not-allowed' : 'pointer',
-                background: '#f1f5f9',
-                border: '1px solid #cbd5e1',
-                fontWeight: 500,
-                color: '#334155'
-              }}
-              title="Refrescar datos desde SAP"
+              type="button"
+              onClick={() => setSelectedStockType('ALL')}
+              aria-pressed={selectedStockType === 'ALL'}
+              className={`stk-focus bg-white px-5 py-4 rounded-xl border shadow-sm flex items-center justify-between text-left transition-all cursor-pointer ${
+                selectedStockType === 'ALL'
+                  ? 'border-blue-500 ring-2 ring-blue-500/15 bg-blue-50/20'
+                  : 'border-slate-200/90 hover:border-blue-300'
+              }`}
+              title="Clic para ver todos los lotes"
             >
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-              Refrescar
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.04em] block">
+                  Total lotes
+                </span>
+                {loading ? (
+                  <div className="stk-skeleton h-7 w-20 mt-1.5" />
+                ) : (
+                  <div className="text-2xl font-bold text-slate-900 stk-num mt-1 leading-tight">
+                    {metrics.totalLotes.toLocaleString('es-CL')}
+                  </div>
+                )}
+                <span
+                  className={`text-xs font-medium mt-1 block truncate ${
+                    searchTerm.trim() ? 'text-blue-700' : 'text-slate-500'
+                  }`}
+                >
+                  {searchTerm.trim()
+                    ? `Filtrado de ${items.length.toLocaleString('es-CL')} lotes totales`
+                    : 'Registros con saldo positivo'}
+                </span>
+              </div>
+              <div
+                className="w-10 h-10 bg-blue-50 text-blue-600 border border-blue-100 rounded-xl flex items-center justify-center shrink-0"
+                aria-hidden="true"
+              >
+                <Layers size={20} />
+              </div>
             </button>
 
+            {/* Libre utilización */}
             <button
-              onClick={exportToXLSX}
-              disabled={filteredItems.length === 0}
-              className="btn btn-primary"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 16px',
-                borderRadius: '8px',
-                cursor: filteredItems.length === 0 ? 'not-allowed' : 'pointer',
-                background: '#2563eb',
-                color: '#ffffff',
-                border: 'none',
-                fontWeight: 500
-              }}
+              type="button"
+              onClick={() => setSelectedStockType(prev => (prev === 'LIBRE' ? 'ALL' : 'LIBRE'))}
+              aria-pressed={selectedStockType === 'LIBRE'}
+              className={`stk-focus bg-white px-5 py-4 rounded-xl border shadow-sm flex items-center justify-between text-left transition-all cursor-pointer ${
+                selectedStockType === 'LIBRE'
+                  ? 'border-emerald-500 ring-2 ring-emerald-500/15 bg-emerald-50/20'
+                  : 'border-slate-200/90 hover:border-emerald-300'
+              }`}
+              title="Clic para filtrar por Libre Utilización"
             >
-              <Download size={16} />
-              Exportar XLSX
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.04em] block">
+                  Libre utilización
+                </span>
+                {loading ? (
+                  <div className="stk-skeleton h-7 w-28 mt-1.5" />
+                ) : (
+                  <div className="text-2xl font-bold text-emerald-700 stk-num mt-1 leading-tight">
+                    {metrics.totalLibre.toLocaleString('es-CL')}{' '}
+                    <span className="text-xs font-semibold text-emerald-600/80">UN</span>
+                  </div>
+                )}
+                <span className="text-xs text-emerald-700 font-medium mt-1 block">
+                  Disponible para uso / despacho
+                </span>
+              </div>
+              <div
+                className="w-10 h-10 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-xl flex items-center justify-center shrink-0"
+                aria-hidden="true"
+              >
+                <PackageCheck size={20} />
+              </div>
             </button>
-          </div>
-        </div>
 
-        {/* Tarjetas de Métricas Rápidas (KPIs) - Clickeables para filtrar */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-          <div 
-            onClick={() => setSelectedStockType('ALL')}
-            style={{ 
-              background: selectedStockType === 'ALL' ? '#eff6ff' : '#ffffff', 
-              border: selectedStockType === 'ALL' ? '2px solid #2563eb' : '1px solid #e2e8f0', 
-              borderRadius: '12px', 
-              padding: '16px 20px', 
-              boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease'
-            }}
-            title="Clic para ver todos los lotes"
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#64748b', fontSize: '13px', fontWeight: 600 }}>
-              <span>TOTAL LOTES</span>
-              <Layers size={18} className="text-blue-500" />
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 700, color: '#0f172a', marginTop: '8px' }}>
-              {loading ? '...' : metrics.totalLotes.toLocaleString('es-CL')}
-            </div>
-            <div style={{ fontSize: '12px', color: searchTerm.trim() ? '#2563eb' : '#94a3b8', marginTop: '4px', fontWeight: searchTerm.trim() ? 500 : 400 }}>
-              {searchTerm.trim() ? `Filtrado de ${items.length.toLocaleString('es-CL')} lotes totales` : 'Registros con saldo positivo'}
-            </div>
-          </div>
-
-          <div 
-            onClick={() => setSelectedStockType(prev => prev === 'LIBRE' ? 'ALL' : 'LIBRE')}
-            style={{ 
-              background: selectedStockType === 'LIBRE' ? '#f0fdf4' : '#ffffff', 
-              border: selectedStockType === 'LIBRE' ? '2px solid #16a34a' : '1px solid #e2e8f0', 
-              borderRadius: '12px', 
-              padding: '16px 20px', 
-              boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease'
-            }}
-            title="Clic para filtrar por Libre Utilización"
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#16a34a', fontSize: '13px', fontWeight: 600 }}>
-              <span>LIBRE UTILIZACIÓN</span>
-              <PackageCheck size={18} />
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 700, color: '#16a34a', marginTop: '8px' }}>
-              {loading ? '...' : metrics.totalLibre.toLocaleString('es-CL')} <span style={{ fontSize: '14px', fontWeight: 500 }}>UN</span>
-            </div>
-          </div>
-
-          <div 
-            onClick={() => setSelectedStockType(prev => prev === 'CALIDAD' ? 'ALL' : 'CALIDAD')}
-            style={{ 
-              background: selectedStockType === 'CALIDAD' ? '#fffbeb' : '#ffffff', 
-              border: selectedStockType === 'CALIDAD' ? '2px solid #d97706' : '1px solid #e2e8f0', 
-              borderRadius: '12px', 
-              padding: '16px 20px', 
-              boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease'
-            }}
-            title="Clic para filtrar por Control de Calidad"
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#d97706', fontSize: '13px', fontWeight: 600 }}>
-              <span>CONTROL CALIDAD</span>
-              <AlertTriangle size={18} />
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 700, color: '#d97706', marginTop: '8px' }}>
-              {loading ? '...' : metrics.totalCalidad.toLocaleString('es-CL')} <span style={{ fontSize: '14px', fontWeight: 500 }}>UN</span>
-            </div>
-          </div>
-
-          <div 
-            onClick={() => setSelectedStockType(prev => prev === 'BLOQUEADO' ? 'ALL' : 'BLOQUEADO')}
-            style={{ 
-              background: selectedStockType === 'BLOQUEADO' ? '#fef2f2' : '#ffffff', 
-              border: selectedStockType === 'BLOQUEADO' ? '2px solid #dc2626' : '1px solid #e2e8f0', 
-              borderRadius: '12px', 
-              padding: '16px 20px', 
-              boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease'
-            }}
-            title="Clic para filtrar por Stock Bloqueado"
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#dc2626', fontSize: '13px', fontWeight: 600 }}>
-              <span>BLOQUEADO</span>
-              <ShieldAlert size={18} />
-            </div>
-            <div style={{ fontSize: '24px', fontWeight: 700, color: '#dc2626', marginTop: '8px' }}>
-              {loading ? '...' : metrics.totalBloqueado.toLocaleString('es-CL')} <span style={{ fontSize: '14px', fontWeight: 500 }}>UN</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Barra de Filtros: Selector de Almacén + Selector Tipo Stock + Buscador SKU/Lote */}
-        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px 20px', marginBottom: '20px', display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 260px' }}>
-            <label htmlFor="select-almacen" style={{ fontSize: '14px', fontWeight: 600, color: '#334155', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
-              <SlidersHorizontal size={16} /> Almacén:
-            </label>
-            <select
-              id="select-almacen"
-              value={selectedAlmacen}
-              onChange={(e) => setSelectedAlmacen(e.target.value)}
-              disabled={loading}
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                fontSize: '14px',
-                fontWeight: 600,
-                color: '#0f172a',
-                background: '#f8fafc',
-                cursor: 'pointer'
-              }}
-            >
-              {ALMACENES_FARMACIAS.map(alm => (
-                <option key={alm.codigo} value={alm.codigo}>
-                  {alm.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 240px' }}>
-            <label htmlFor="select-stock-type" style={{ fontSize: '14px', fontWeight: 600, color: '#334155', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
-              <Filter size={16} /> Tipo de Stock:
-            </label>
-            <select
-              id="select-stock-type"
-              value={selectedStockType}
-              onChange={(e) => setSelectedStockType(e.target.value)}
-              disabled={loading}
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: '8px',
-                border: selectedStockType !== 'ALL' ? '2px solid #2563eb' : '1px solid #cbd5e1',
-                fontSize: '14px',
-                fontWeight: 600,
-                color: selectedStockType !== 'ALL' ? '#1d4ed8' : '#0f172a',
-                background: selectedStockType !== 'ALL' ? '#eff6ff' : '#f8fafc',
-                cursor: 'pointer'
-              }}
-            >
-              {TIPOS_STOCK.map(tipo => (
-                <option key={tipo.id} value={tipo.id}>
-                  {tipo.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', position: 'relative', flex: '1 1 240px' }}>
-            <Search size={18} style={{ position: 'absolute', left: '12px', color: '#94a3b8' }} />
-            <input
-              type="text"
-              placeholder="Buscar por Material o Lote..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 14px 10px 38px',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                fontSize: '14px',
-                outline: 'none',
-                background: '#ffffff'
-              }}
-            />
-          </div>
-
-          {(selectedStockType !== 'ALL' || searchTerm.trim()) && (
+            {/* Control calidad */}
             <button
-              onClick={() => {
-                setSelectedStockType('ALL');
-                setSearchTerm('');
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '8px 12px',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                background: '#f1f5f9',
-                color: '#475569',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-              title="Quitar filtros y mostrar todo"
+              type="button"
+              onClick={() => setSelectedStockType(prev => (prev === 'CALIDAD' ? 'ALL' : 'CALIDAD'))}
+              aria-pressed={selectedStockType === 'CALIDAD'}
+              className={`stk-focus bg-white px-5 py-4 rounded-xl border shadow-sm flex items-center justify-between text-left transition-all cursor-pointer ${
+                selectedStockType === 'CALIDAD'
+                  ? 'border-amber-500 ring-2 ring-amber-500/15 bg-amber-50/20'
+                  : 'border-slate-200/90 hover:border-amber-300'
+              }`}
+              title="Clic para filtrar por Control de Calidad"
             >
-              <X size={14} /> Limpiar
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.04em] block">
+                  Control calidad
+                </span>
+                {loading ? (
+                  <div className="stk-skeleton h-7 w-24 mt-1.5" />
+                ) : (
+                  <div className="text-2xl font-bold text-amber-700 stk-num mt-1 leading-tight">
+                    {metrics.totalCalidad.toLocaleString('es-CL')}{' '}
+                    <span className="text-xs font-semibold text-amber-600/80">UN</span>
+                  </div>
+                )}
+                <span className="text-xs text-amber-700 font-medium mt-1 block">
+                  En inspección / liberación
+                </span>
+              </div>
+              <div
+                className="w-10 h-10 bg-amber-50 text-amber-600 border border-amber-100 rounded-xl flex items-center justify-center shrink-0"
+                aria-hidden="true"
+              >
+                <AlertTriangle size={20} />
+              </div>
             </button>
+
+            {/* Bloqueado */}
+            <button
+              type="button"
+              onClick={() => setSelectedStockType(prev => (prev === 'BLOQUEADO' ? 'ALL' : 'BLOQUEADO'))}
+              aria-pressed={selectedStockType === 'BLOQUEADO'}
+              className={`stk-focus bg-white px-5 py-4 rounded-xl border shadow-sm flex items-center justify-between text-left transition-all cursor-pointer ${
+                selectedStockType === 'BLOQUEADO'
+                  ? 'border-rose-500 ring-2 ring-rose-500/15 bg-rose-50/20'
+                  : 'border-slate-200/90 hover:border-rose-300'
+              }`}
+              title="Clic para filtrar por Stock Bloqueado"
+            >
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.04em] block">
+                  Bloqueado
+                </span>
+                {loading ? (
+                  <div className="stk-skeleton h-7 w-24 mt-1.5" />
+                ) : (
+                  <div className="text-2xl font-bold text-rose-700 stk-num mt-1 leading-tight">
+                    {metrics.totalBloqueado.toLocaleString('es-CL')}{' '}
+                    <span className="text-xs font-semibold text-rose-600/80">UN</span>
+                  </div>
+                )}
+                <span className="text-xs text-rose-700 font-medium mt-1 block">
+                  Stock retenido / no disponible
+                </span>
+              </div>
+              <div
+                className="w-10 h-10 bg-rose-50 text-rose-600 border border-rose-100 rounded-xl flex items-center justify-center shrink-0"
+                aria-hidden="true"
+              >
+                <ShieldAlert size={20} />
+              </div>
+            </button>
+          </section>
+
+          {/* Barra de Filtros: Almacén + Tipo de Stock + Buscador SKU/Lote + Última búsqueda */}
+          <section
+            aria-label="Filtros de stock por almacén"
+            className="bg-white px-4 py-3 rounded-xl border border-slate-200/90 shadow-sm flex flex-wrap gap-3 items-center justify-between"
+          >
+            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
+              {/* Selector de Almacén */}
+              <div className="flex items-center gap-2 min-w-[240px] flex-1 sm:flex-initial">
+                <label
+                  htmlFor="select-almacen"
+                  className="text-xs font-medium text-slate-500 whitespace-nowrap"
+                >
+                  Almacén
+                </label>
+                <select
+                  id="select-almacen"
+                  value={selectedAlmacen}
+                  onChange={(e) => setSelectedAlmacen(e.target.value)}
+                  disabled={loading}
+                  className="stk-focus h-9 w-full sm:w-[250px] bg-slate-50 hover:bg-slate-100/80 border border-slate-200 text-slate-800 text-xs font-semibold rounded-lg px-2.5 focus:bg-white focus:border-blue-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  {ALMACENES_FARMACIAS.map(alm => (
+                    <option key={alm.codigo} value={alm.codigo}>
+                      {alm.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Selector Tipo de Stock */}
+              <div className="flex items-center gap-2 min-w-[220px] flex-1 sm:flex-initial">
+                <label
+                  htmlFor="select-stock-type"
+                  className="text-xs font-medium text-slate-500 whitespace-nowrap"
+                >
+                  Tipo de stock
+                </label>
+                <select
+                  id="select-stock-type"
+                  value={selectedStockType}
+                  onChange={(e) => setSelectedStockType(e.target.value)}
+                  disabled={loading}
+                  className={`stk-focus h-9 w-full sm:w-[210px] border text-xs font-semibold rounded-lg px-2.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                    selectedStockType !== 'ALL'
+                      ? 'bg-blue-50 border-blue-400 text-blue-800'
+                      : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200 text-slate-800 focus:bg-white focus:border-blue-600'
+                  }`}
+                >
+                  {TIPOS_STOCK.map(tipo => (
+                    <option key={tipo.id} value={tipo.id}>
+                      {tipo.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Buscador Material / Lote */}
+              <div className="relative flex-1 min-w-[220px]">
+                <label htmlFor="stock-search" className="sr-only">
+                  Buscar por Material o Lote
+                </label>
+                <Search
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                  size={15}
+                  aria-hidden="true"
+                />
+                <input
+                  id="stock-search"
+                  type="text"
+                  placeholder="Buscar por Material o Lote..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="stk-focus w-full h-9 pl-9 pr-8 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-600 transition-colors"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    aria-label="Limpiar búsqueda"
+                    className="stk-focus absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 rounded cursor-pointer"
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="stk-focus inline-flex items-center gap-1.5 px-2.5 h-9 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                  title="Quitar filtros y mostrar todo"
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  Limpiar
+                </button>
+              )}
+
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-500 stk-mono whitespace-nowrap"
+                aria-live="polite"
+              >
+                <Clock size={12} className="text-slate-400 shrink-0" aria-hidden="true" />
+                Últ. búsqueda: {formattedLastUpdated}
+              </span>
+            </div>
+          </section>
+
+          {/* Mensaje de Error con botón de recuperación */}
+          {error && (
+            <div
+              role="alert"
+              className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-medium flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AlertTriangle size={16} className="text-rose-600 shrink-0" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => fetchStock(selectedAlmacen)}
+                className="stk-focus inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-white border border-rose-200 hover:bg-rose-100/70 text-rose-800 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                Reintentar
+              </button>
+            </div>
           )}
 
-          <div style={{ fontSize: '12px', color: '#94a3b8', whiteSpace: 'nowrap' }}>
-            Ult. Búsqueda: {String(lastUpdated.getHours()).padStart(2, '0')}:{String(lastUpdated.getMinutes()).padStart(2, '0')}:{String(lastUpdated.getSeconds()).padStart(2, '0')}
-          </div>
-        </div>
-
-        {/* Mensaje de Error si aplica */}
-        {error && (
-          <div style={{ padding: '14px 18px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', color: '#991b1b', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <AlertTriangle size={20} />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* Tabla de Resultados estilo MB52 */}
-        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-          <div style={{ padding: '14px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                Mostrando {filteredItems.length} {filteredItems.length === 1 ? 'lote' : 'lotes'} en {nombreAlmacenActual}
-              </span>
-              {selectedStockType !== 'ALL' && (
-                <span style={{ padding: '2px 8px', borderRadius: '4px', background: '#e0f2fe', color: '#0369a1', fontSize: '12px', fontWeight: 600 }}>
-                  Filtro: {TIPOS_STOCK.find(t => t.id === selectedStockType)?.label}
+          {/* Tabla de Resultados MB52 (16 columnas exactas + fila de totales) */}
+          <section
+            aria-label="Detalle de stock por lote MB52"
+            className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden"
+          >
+            {/* Subcabecera contextual de la tabla */}
+            <div className="px-4 py-3 border-b border-slate-200/80 bg-white flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="text-xs font-semibold text-slate-800 stk-num">
+                  Mostrando{' '}
+                  <strong className="text-slate-950">
+                    {filteredItems.length.toLocaleString('es-CL')}
+                  </strong>{' '}
+                  {filteredItems.length === 1 ? 'lote' : 'lotes'} en{' '}
+                  <span className="text-slate-950">{nombreAlmacenActual}</span>
+                </span>
+                {selectedStockType !== 'ALL' && (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                    Filtro: {TIPOS_STOCK.find(t => t.id === selectedStockType)?.label}
+                  </span>
+                )}
+              </div>
+              {searchTerm.trim() && (
+                <span className="text-xs text-slate-500">
+                  Búsqueda: <strong className="text-slate-700">&ldquo;{searchTerm.trim()}&rdquo;</strong>
                 </span>
               )}
             </div>
-            {searchTerm && (
-              <span style={{ fontSize: '12px', color: '#64748b' }}>
-                Búsqueda: "{searchTerm}"
-              </span>
-            )}
-          </div>
 
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px', whiteSpace: 'nowrap' }}>
-              <thead>
-                <tr style={{ background: '#dbeafe', borderBottom: '2px solid #93c5fd', color: '#1e3a8a', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  <th style={{ padding: '10px 12px', borderRight: '1px solid #bfdbfe' }}>Material</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'center', borderRight: '1px solid #bfdbfe' }}>Ce.</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'center', borderRight: '1px solid #bfdbfe' }}>Alm.</th>
-                  <th style={{ padding: '10px 12px', borderRight: '1px solid #bfdbfe' }}>Lote</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'center', borderRight: '1px solid #bfdbfe' }}>UMB</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #bfdbfe' }}>Libre utilización</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'center', borderRight: '1px solid #bfdbfe' }}>Mon.</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #bfdbfe' }}>Valor libre util.</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #bfdbfe' }}>Trans./Trasl.</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #bfdbfe' }}>En control calidad</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #bfdbfe' }}>Valor en insp.cal.</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #bfdbfe' }}>Stock no libre</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #bfdbfe' }}>Bloqueado</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #bfdbfe' }}>Valor stock bloq.</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #bfdbfe' }}>Devoluciones</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 700 }}>Total Físico</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
+            <div className="overflow-x-auto">
+              <table className="stk-table text-[12.5px]">
+                <thead>
                   <tr>
-                    <td colSpan={16} style={{ textAlign: 'center', padding: '48px', color: '#64748b' }}>
-                      <div style={{ display: 'inline-block', width: '28px', height: '28px', border: '3px solid #cbd5e1', borderTopColor: '#2563eb', borderRadius: '50%', animation: 'spin 1s linear infinite', marginBottom: '8px' }}></div>
-                      <div>Consultando stock en tiempo real desde SAP ERP...</div>
-                    </td>
+                    <th className="stk-sticky-col py-3 px-3.5 text-left">Material</th>
+                    <th className="py-3 px-2.5 text-center">Ce.</th>
+                    <th className="py-3 px-2.5 text-center">Alm.</th>
+                    <th className="py-3 px-3 text-left">Lote</th>
+                    <th className="py-3 px-2.5 text-center">UMB</th>
+                    <th className="py-3 px-3 text-right">Libre utilización</th>
+                    <th className="py-3 px-2.5 text-center">Mon.</th>
+                    <th className="py-3 px-3 text-right">Valor libre util.</th>
+                    <th className="py-3 px-3 text-right">Trans./Trasl.</th>
+                    <th className="py-3 px-3 text-right">En control calidad</th>
+                    <th className="py-3 px-3 text-right">Valor en insp.cal.</th>
+                    <th className="py-3 px-3 text-right">Stock no libre</th>
+                    <th className="py-3 px-3 text-right">Bloqueado</th>
+                    <th className="py-3 px-3 text-right">Valor stock bloq.</th>
+                    <th className="py-3 px-3 text-right">Devoluciones</th>
+                    <th className="py-3 px-3.5 text-right text-slate-700">Total Físico</th>
                   </tr>
-                ) : filteredItems.length === 0 ? (
-                  <tr>
-                    <td colSpan={16} style={{ textAlign: 'center', padding: '48px', color: '#64748b' }}>
-                      <Warehouse size={40} style={{ margin: '0 auto 12px auto', color: '#cbd5e1' }} />
-                      <div style={{ fontWeight: 600, color: '#334155' }}>No se encontraron lotes con saldo positivo</div>
-                      <div style={{ fontSize: '13px', marginTop: '4px' }}>El almacén seleccionado no registra stock disponible o no coincide con tu búsqueda.</div>
-                    </td>
-                  </tr>
-                ) : (
-                  filteredItems.map((item, idx) => (
-                    <tr 
-                      key={`${item.codigoMaterial}-${item.lote}-${idx}`}
-                      style={{ 
-                        borderBottom: '1px solid #e2e8f0',
-                        transition: 'background 0.15s ease',
-                        background: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
-                        fontFamily: 'Inter, system-ui, sans-serif'
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = '#eef2ff')}
-                      onMouseLeave={(e) => (e.currentTarget.style.background = idx % 2 === 0 ? '#ffffff' : '#f8fafc')}
-                    >
-                      <td style={{ padding: '8px 12px', fontWeight: 600, color: '#1e293b', borderRight: '1px solid #f1f5f9' }}>
-                        {item.codigoMaterial}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'center', color: '#64748b', borderRight: '1px solid #f1f5f9' }}>
-                        {item.centro || '6000'}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 600, color: '#0369a1', borderRight: '1px solid #f1f5f9' }}>
-                        {item.almacen}
-                      </td>
-                      <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 600, color: '#0f172a', borderRight: '1px solid #f1f5f9' }}>
-                        {item.lote}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'center', color: '#64748b', borderRight: '1px solid #f1f5f9' }}>
-                        {item.umb || 'UN'}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: item.libre > 0 ? 600 : 400, color: item.libre > 0 ? '#15803d' : '#94a3b8', borderRight: '1px solid #f1f5f9' }}>
-                        {item.libre.toLocaleString('es-CL')}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'center', color: '#64748b', fontSize: '11px', borderRight: '1px solid #f1f5f9' }}>
-                        {item.moneda || 'CLP'}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: item.valorLibre > 0 ? 600 : 400, color: item.valorLibre > 0 ? '#0f172a' : '#94a3b8', borderRight: '1px solid #f1f5f9' }}>
-                        {item.valorLibre.toLocaleString('es-CL')}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', color: item.traslado > 0 ? '#0284c7' : '#94a3b8', borderRight: '1px solid #f1f5f9' }}>
-                        {item.traslado.toLocaleString('es-CL')}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: item.calidad > 0 ? 600 : 400, color: item.calidad > 0 ? '#b45309' : '#94a3b8', borderRight: '1px solid #f1f5f9' }}>
-                        {item.calidad.toLocaleString('es-CL')}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: item.valorCalidad > 0 ? 600 : 400, color: item.valorCalidad > 0 ? '#0f172a' : '#94a3b8', borderRight: '1px solid #f1f5f9' }}>
-                        {item.valorCalidad.toLocaleString('es-CL')}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', color: item.noLibre > 0 ? '#d97706' : '#94a3b8', borderRight: '1px solid #f1f5f9' }}>
-                        {item.noLibre.toLocaleString('es-CL')}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: item.bloqueado > 0 ? 600 : 400, color: item.bloqueado > 0 ? '#b91c1c' : '#94a3b8', borderRight: '1px solid #f1f5f9' }}>
-                        {item.bloqueado.toLocaleString('es-CL')}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: (item.valorBloqueado || 0) > 0 ? 600 : 400, color: (item.valorBloqueado || 0) > 0 ? '#0f172a' : '#94a3b8', borderRight: '1px solid #f1f5f9' }}>
-                        {(item.valorBloqueado || 0).toLocaleString('es-CL')}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', color: item.devoluciones > 0 ? '#7c3aed' : '#94a3b8', borderRight: '1px solid #f1f5f9' }}>
-                        {item.devoluciones.toLocaleString('es-CL')}
-                      </td>
-                      <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, color: '#0f172a' }}>
-                        {item.total.toLocaleString('es-CL')}
+                </thead>
+                <tbody>
+                  {loading ? (
+                    Array.from({ length: 8 }).map((_, rIdx) => (
+                      <tr key={rIdx} aria-hidden="true">
+                        {Array.from({ length: 16 }).map((__, cIdx) => (
+                          <td
+                            key={cIdx}
+                            className={`py-3.5 px-3 ${cIdx === 0 ? 'stk-sticky-col' : ''}`}
+                          >
+                            <div
+                              className={`stk-skeleton h-3.5 ${
+                                cIdx === 0 || cIdx === 3
+                                  ? 'w-24'
+                                  : cIdx === 1 || cIdx === 2 || cIdx === 4 || cIdx === 6
+                                  ? 'w-10 mx-auto'
+                                  : 'w-16 ml-auto'
+                              }`}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))
+                  ) : filteredItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={16} className="py-14 px-6 text-center whitespace-normal">
+                        <div className="max-w-sm mx-auto">
+                          <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 flex items-center justify-center mx-auto mb-3">
+                            <Warehouse size={20} aria-hidden="true" />
+                          </div>
+                          <p className="text-sm font-semibold text-slate-900">
+                            No se encontraron lotes con saldo positivo
+                          </p>
+                          <p className="text-xs text-slate-500 mt-1">
+                            El almacén seleccionado no registra stock disponible o no coincide con tu búsqueda.
+                          </p>
+                          {hasActiveFilters && (
+                            <button
+                              type="button"
+                              onClick={handleClearFilters}
+                              className="stk-focus mt-3.5 inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                            >
+                              <RotateCcw size={13} aria-hidden="true" />
+                              Limpiar filtros
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
-                  ))
+                  ) : (
+                    filteredItems.map((item, idx) => (
+                      <tr
+                        key={`${item.codigoMaterial}-${item.lote}-${idx}`}
+                        className="hover:bg-slate-50/90 transition-colors"
+                      >
+                        <td className="stk-sticky-col py-2.5 px-3.5 stk-mono font-semibold text-slate-900 text-xs">
+                          {item.codigoMaterial}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-center stk-mono text-slate-500 text-xs">
+                          {item.centro || '6000'}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-center">
+                          <span className="inline-flex px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/80 stk-mono font-semibold text-[11px]">
+                            {item.almacen}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 stk-mono font-semibold text-slate-800 text-xs uppercase">
+                          {item.lote}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-center text-slate-500 text-[11px] font-medium">
+                          {item.umb || 'UN'}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right stk-num text-xs ${
+                            item.libre > 0 ? 'font-semibold text-emerald-700' : 'text-slate-300'
+                          }`}
+                        >
+                          {item.libre.toLocaleString('es-CL')}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-center text-slate-400 text-[11px] font-medium">
+                          {item.moneda || 'CLP'}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right stk-num text-xs ${
+                            item.valorLibre > 0 ? 'font-semibold text-slate-900' : 'text-slate-300'
+                          }`}
+                        >
+                          {item.valorLibre.toLocaleString('es-CL')}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right stk-num text-xs ${
+                            item.traslado > 0 ? 'font-semibold text-sky-700' : 'text-slate-300'
+                          }`}
+                        >
+                          {item.traslado.toLocaleString('es-CL')}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right stk-num text-xs ${
+                            item.calidad > 0 ? 'font-semibold text-amber-700' : 'text-slate-300'
+                          }`}
+                        >
+                          {item.calidad.toLocaleString('es-CL')}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right stk-num text-xs ${
+                            item.valorCalidad > 0 ? 'font-semibold text-slate-900' : 'text-slate-300'
+                          }`}
+                        >
+                          {item.valorCalidad.toLocaleString('es-CL')}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right stk-num text-xs ${
+                            item.noLibre > 0 ? 'font-semibold text-amber-700' : 'text-slate-300'
+                          }`}
+                        >
+                          {item.noLibre.toLocaleString('es-CL')}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right stk-num text-xs ${
+                            item.bloqueado > 0 ? 'font-semibold text-rose-700' : 'text-slate-300'
+                          }`}
+                        >
+                          {item.bloqueado.toLocaleString('es-CL')}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right stk-num text-xs ${
+                            (item.valorBloqueado || 0) > 0 ? 'font-semibold text-slate-900' : 'text-slate-300'
+                          }`}
+                        >
+                          {(item.valorBloqueado || 0).toLocaleString('es-CL')}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right stk-num text-xs ${
+                            item.devoluciones > 0 ? 'font-semibold text-violet-700' : 'text-slate-300'
+                          }`}
+                        >
+                          {item.devoluciones.toLocaleString('es-CL')}
+                        </td>
+                        <td className="py-2.5 px-3.5 text-right stk-num font-bold text-slate-900 text-xs">
+                          {item.total.toLocaleString('es-CL')}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {filteredItems.length > 0 && !loading && (
+                  <tfoot>
+                    <tr className="text-xs font-bold text-slate-900">
+                      <td className="stk-sticky-col py-3 px-3.5 stk-mono text-slate-700">*</td>
+                      <td className="py-3 px-2.5" />
+                      <td className="py-3 px-2.5" />
+                      <td className="py-3 px-3" />
+                      <td className="py-3 px-2.5" />
+                      <td className="py-3 px-3" />
+                      <td className="py-3 px-2.5 text-center stk-mono text-[11px] text-slate-600">
+                        CLP
+                      </td>
+                      <td className="py-3 px-3 text-right stk-num text-slate-950">
+                        {tableTotals.totalValorLibre.toLocaleString('es-CL')}
+                      </td>
+                      <td className="py-3 px-3" />
+                      <td className="py-3 px-3" />
+                      <td className="py-3 px-3 text-right stk-num text-slate-950">
+                        {tableTotals.totalValorCalidad.toLocaleString('es-CL')}
+                      </td>
+                      <td className="py-3 px-3" />
+                      <td className="py-3 px-3" />
+                      <td className="py-3 px-3 text-right stk-num text-slate-950">
+                        {tableTotals.totalValorBloqueado.toLocaleString('es-CL')}
+                      </td>
+                      <td className="py-3 px-3" />
+                      <td className="py-3 px-3.5 text-right" />
+                    </tr>
+                  </tfoot>
                 )}
-              </tbody>
-              {filteredItems.length > 0 && !loading && (
-                <tfoot>
-                  <tr style={{ background: '#fef08a', borderTop: '2px solid #ca8a04', borderBottom: '2px solid #ca8a04', fontWeight: 700, color: '#713f12', fontSize: '13px' }}>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}>*</td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', textAlign: 'center', borderRight: '1px solid #fde047' }}>CLP</td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #fde047' }}>
-                      {tableTotals.totalValorLibre.toLocaleString('es-CL')}
-                    </td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #fde047' }}>
-                      {tableTotals.totalValorCalidad.toLocaleString('es-CL')}
-                    </td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', borderRight: '1px solid #fde047' }}>
-                      {tableTotals.totalValorBloqueado.toLocaleString('es-CL')}
-                    </td>
-                    <td style={{ padding: '10px 12px', borderRight: '1px solid #fde047' }}></td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right' }}></td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        </div>
-      </main>
+              </table>
+            </div>
+          </section>
+        </main>
+      </div>
     </>
   );
 };
