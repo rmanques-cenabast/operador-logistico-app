@@ -67,6 +67,16 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
     return `${day}-${month}-${year}`;
   };
 
+  const formatDateTimeParts = (dateStr: string | null): { date: string; time: string | null } | null => {
+    if (!dateStr) return null;
+    const normalized = dateStr.trim().replace('T', ' ');
+    const [datePart, timePart] = normalized.split(' ');
+    const date = formatDate(datePart);
+    if (!date || date === '—') return null;
+    const timeMatch = timePart?.match(/^(\d{2}:\d{2})/);
+    return { date, time: timeMatch ? timeMatch[1] : null };
+  };
+
   const renderStatusBadge = (estado: string) => {
     switch (estado) {
       case 'PENDIENTE_PICKING':
@@ -113,6 +123,7 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
           <thead>
             <tr>
               <th className="py-3 px-3 text-left">Entrega SAP</th>
+              <th className="py-3 px-2.5 text-center">Fecha picking</th>
               <th className="py-3 px-2.5 text-left">Doc</th>
               <th className="py-3 px-2.5 text-left">Solicitante</th>
               <th className="py-3 px-2.5 text-left">Destinatario</th>
@@ -123,7 +134,6 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
               <th className="py-3 px-2.5 text-center">Picking</th>
               <th className="py-3 px-2.5 text-left">Estado</th>
               <th className="py-3 px-2 text-center">SM</th>
-              <th className="py-3 px-2.5 text-center">Guía DTE</th>
               <th className="py-3 px-2.5 text-center">Doc SAP</th>
               <th className="py-3 px-3 text-center">Acción</th>
             </tr>
@@ -136,7 +146,7 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
                     <td key={cIdx} className="py-3.5 px-2.5">
                       <div
                         className={`out-skeleton h-3.5 ${
-                          cIdx === 4 || cIdx === 5 ? 'w-32' : cIdx === 9 ? 'w-24' : 'w-14 mx-auto'
+                          cIdx === 5 || cIdx === 6 ? 'w-32' : cIdx === 10 ? 'w-24' : 'w-14 mx-auto'
                         }`}
                       />
                     </td>
@@ -213,6 +223,31 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
                     {/* Entrega SAP */}
                     <td className="py-3 px-3 out-mono font-semibold text-blue-700 text-xs whitespace-nowrap">
                       {entregaNum}
+                    </td>
+
+                    {/* Fecha picking */}
+                    <td
+                      className="py-3 px-2.5 text-center whitespace-nowrap"
+                      title={delivery.Fecha_Picking ? `Picking registrado: ${delivery.Fecha_Picking}` : 'Sin picking registrado'}
+                    >
+                      {(() => {
+                        const pickingDt = formatDateTimeParts(delivery.Fecha_Picking);
+                        if (!pickingDt) {
+                          return <span className="text-slate-300 text-xs">—</span>;
+                        }
+                        return (
+                          <div className="inline-flex flex-col items-center leading-tight">
+                            <span className="out-mono text-xs font-semibold text-slate-800">
+                              {pickingDt.date}
+                            </span>
+                            {pickingDt.time && (
+                              <span className="out-mono text-[11px] text-slate-400 mt-0.5">
+                                {pickingDt.time}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* Doc */}
@@ -329,17 +364,6 @@ export const OutboundTable: React.FC<OutboundTableProps> = ({
                       >
                         {smCode}
                       </span>
-                    </td>
-
-                    {/* Guía DTE */}
-                    <td className="py-3 px-2.5 text-center whitespace-nowrap">
-                      {delivery.Folio_DTE ? (
-                        <span className="inline-flex px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 out-mono text-[11px] font-semibold">
-                          {delivery.Folio_DTE}
-                        </span>
-                      ) : (
-                        <span className="text-slate-300 text-xs">—</span>
-                      )}
                     </td>
 
                     {/* Doc SAP */}
